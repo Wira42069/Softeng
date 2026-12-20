@@ -17,14 +17,10 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Trash2 } from 'lucide-react'
-import {
-  docToHtml,
-  getParagraphWorkspaces,
-  updateParagraphSentences,
-  removeParagraphByHeading
-} from '../lib/document'
-import type { EditorMode, SentenceItem, TipTapDoc } from '../types'
-import { referencesHtml, type CitationStyle, type Source } from '../lib/citations'
+import { docToHtml, getParagraphWorkspaces } from '../lib/document'
+import { applySectionSentences } from '../lib/shared/structure'
+import type { EditorMode, ParagraphWorkspaceItem, SentenceItem, TipTapDoc } from '../types'
+import { referencesHtmlFor, type CitationStyle, type Source } from '../lib/citations'
 import RichTextEditorPanel from './RichTextEditorPanel'
 
 interface EditorPanelProps {
@@ -37,6 +33,7 @@ interface EditorPanelProps {
   onContentChange: (content: TipTapDoc) => void
   onSentenceSelect: (sentence: SentenceItem | null) => void
   onFocusModeToggle: () => void
+  onOpenSource?: (citeKey: string) => void
 }
 
 export default function EditorPanel(props: EditorPanelProps) {
@@ -50,6 +47,7 @@ export default function EditorPanel(props: EditorPanelProps) {
     onContentChange,
     onSentenceSelect,
     onFocusModeToggle,
+    onOpenSource,
   } = props
 
   if (mode === 'editing') {
@@ -71,8 +69,11 @@ export default function EditorPanel(props: EditorPanelProps) {
     <RichTextEditorPanel
       content={content}
       focusMode={focusMode}
+      sources={sources}
+      citationStyle={citationStyle}
       onContentChange={onContentChange}
       onFocusModeToggle={onFocusModeToggle}
+      onOpenSource={onOpenSource}
     />
   )
 }
@@ -101,115 +102,38 @@ function SentenceEditor({
     }),
   )
 
-  function updateParagraph(
-    headingId: string,
-    sentences: SentenceItem[],
-  ) {
-    onContentChange(
-      updateParagraphSentences(
-        content,
-        headingId,
-        sentences,
-      ),
-    )
+  // A section's sentences go back into the paragraphs they came from, in the order shown. A citation
+  // travels inside its sentence as [@key], so editing, moving or deleting a sentence never loses one.
+  function updateSection(section: ParagraphWorkspaceItem, ordered: SentenceItem[]) {
+    onContentChange(applySectionSentences(content, section, ordered))
   }
 
-  function handleDragEnd(
-    event: DragEndEvent,
-    headingId: string,
-    sentences: SentenceItem[],
-  ) {
+  function handleDragEnd(event: DragEndEvent, section: ParagraphWorkspaceItem) {
     const activeId = String(event.active.id)
-    const overId = event.over?.id
-      ? String(event.over.id)
-      : null
+    const overId = event.over?.id ? String(event.over.id) : null
+    if (!overId || activeId === overId) return
 
-    if (!overId || activeId === overId) {
-      return
-    }
+    const oldIndex = section.sentences.findIndex(s => s.id === activeId)
+    const newIndex = section.sentences.findIndex(s => s.id === overId)
+    if (oldIndex === -1 || newIndex === -1) return
 
-    const oldIndex = sentences.findIndex(
-      s => s.id === activeId,
-    )
-
-    const newIndex = sentences.findIndex(
-      s => s.id === overId,
-    )
-
-    if (
-      oldIndex === -1 ||
-      newIndex === -1
-    ) {
-      return
-    }
-
-    const reordered = arrayMove(
-      sentences,
-      oldIndex,
-      newIndex,
-    ).map((sentence, index) => ({
-      ...sentence,
-      sentenceIndex: index,
-    }))
-
-    updateParagraph(
-      headingId,
-      reordered,
+    updateSection(
+      section,
+      arrayMove(section.sentences, oldIndex, newIndex).map((sentence, index) => ({ ...sentence, sentenceIndex: index })),
     )
   }
 
-  function updateSentence(
-    headingId: string,
-    sentenceId: string,
-    text: string,
-    sentences: SentenceItem[],
-  ) {
-    updateParagraph(
-      headingId,
-      sentences.map(sentence =>
-        sentence.id === sentenceId
-          ? {
-              ...sentence,
-              text,
-            }
-          : sentence,
-      ),
-    )
+  function updateSentence(section: ParagraphWorkspaceItem, sentenceId: string, text: string) {
+    updateSection(section, section.sentences.map(sentence => (sentence.id === sentenceId ? { ...sentence, text } : sentence)))
   }
 
-  function deleteSentence(
-    headingId: string,
-    sentenceId: string,
-    sentences: SentenceItem[],
-  ) {
-    const filtered = sentences
-      .filter(
-        s => s.id !== sentenceId,
-      )
-      .map((s, index) => ({
-        ...s,
-        sentenceIndex: index,
-      }))
-
-    if (!filtered.length) {
-      onContentChange(
-        removeParagraphByHeading(
-          content,
-          headingId,
-        ),
-      )
-    } else {
-      updateParagraph(
-        headingId,
-        filtered,
-      )
-    }
-
-    if (
-      activeSentenceId === sentenceId
-    ) {
-      onSentenceSelect(null)
-    }
+  function deleteSentence(section: ParagraphWorkspaceItem, sentenceId: string) {
+    // Deleting the last sentence empties the section's paragraph; its heading stays.
+    updateSection(
+      section,
+      section.sentences.filter(s => s.id !== sentenceId).map((s, index) => ({ ...s, sentenceIndex: index })),
+    )
+    if (activeSentenceId === sentenceId) onSentenceSelect(null)
   }
 
   if (!paragraphs.length) {
@@ -224,6 +148,9 @@ function SentenceEditor({
 
   return (
     <section className="workspace-panel sentence-stage">
+      <p className="muted-copy inline-muted sentence-hint">
+        A citation shows here as [@key]. Keep it in the sentence it supports and it stays a citation.
+      </p>
       {paragraphs.map(p => (
         <article
           key={p.id}
@@ -231,12 +158,14 @@ function SentenceEditor({
         >
           <header className="sentence-paragraph-header">
             <span className="paragraph-index">
-              {p.level === 1
-                ? 'Chapter'
-                : 'Subchapter'}
+              {p.level === 0
+                ? 'Opening'
+                : p.level === 1
+                  ? 'Chapter'
+                  : 'Subchapter'}
             </span>
 
-            <h3>{p.title}</h3>
+            <h3>{p.level === 0 ? 'Text before the first heading' : p.title}</h3>
           </header>
 
           {!p.sentences.length ? (
@@ -250,13 +179,7 @@ function SentenceEditor({
               collisionDetection={
                 closestCenter
               }
-              onDragEnd={event =>
-                handleDragEnd(
-                  event,
-                  p.headingId,
-                  p.sentences,
-                )
-              }
+              onDragEnd={event => handleDragEnd(event, p)}
             >
               <SortableContext
                 items={p.sentences.map(
@@ -277,21 +200,8 @@ function SentenceEditor({
                         sentence.id ===
                         activeSentenceId
                       }
-                      onChange={text =>
-                        updateSentence(
-                          p.headingId,
-                          sentence.id,
-                          text,
-                          p.sentences,
-                        )
-                      }
-                      onDelete={() =>
-                        deleteSentence(
-                          p.headingId,
-                          sentence.id,
-                          p.sentences,
-                        )
-                      }
+                      onChange={text => updateSentence(p, sentence.id, text)}
+                      onDelete={() => deleteSentence(p, sentence.id)}
                       onSelect={
                         onSentenceSelect
                       }
@@ -391,7 +301,7 @@ function PreviewPane({
     <section className="workspace-panel preview-pane">
       <div
         dangerouslySetInnerHTML={{
-          __html: docToHtml(content) + referencesHtml(sources, citationStyle),
+          __html: docToHtml(content, sources, citationStyle) + referencesHtmlFor(content, sources, citationStyle),
         }}
       />
     </section>

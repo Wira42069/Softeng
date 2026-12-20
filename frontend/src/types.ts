@@ -1,14 +1,19 @@
-import type { Source } from './lib/citations'
+import type { CitationStyle, Source, TipTapDoc, WorkflowStage } from './lib/shared/types'
+
+// The document model (TipTap JSON), sentences, outline and workflow stage are defined once, in the
+// code the backend shares with the browser (see lib/shared/types.ts).
+export type {
+  JsonValue,
+  OutlineItem,
+  ParagraphWorkspaceItem,
+  SentenceItem,
+  SentenceVariation,
+  TipTapDoc,
+  TipTapNode,
+  WorkflowStage,
+} from './lib/shared/types'
 
 export type EditorMode = 'production' | 'editing' | 'preview'
-
-export type WorkflowStage =
-  | 'topic'
-  | 'outline'
-  | 'draft'
-  | 'editing'
-  | 'reflection'
-  | 'export'
 
 export type SaveStatus =
   | 'saved'
@@ -16,29 +21,6 @@ export type SaveStatus =
   | 'unsaved'
   | 'conflict'
   | 'error'
-
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue }
-
-export interface TipTapNode {
-  type: string
-  attrs?: Record<string, unknown> & {
-    sentenceItems?: SentenceItem[]  
-  }
-  content?: TipTapNode[]
-  marks?: { type: string; attrs?: Record<string, JsonValue> }[]
-  text?: string
-}
-
-export interface TipTapDoc {
-  type: 'doc'
-  content: TipTapNode[]
-}
 
 export interface DraftSummary {
   id: string
@@ -49,6 +31,13 @@ export interface DraftSummary {
   createdAt: string
   updatedAt: string
   wordCount: number
+  // Set when this draft is a chapter of a multi-chapter project. Standalone drafts have projectId null.
+  projectId?: string | null
+  order?: number
+  chapterLabel?: string | null
+  targetWords?: number | null
+  stage?: WorkflowStage
+  citationStyle?: CitationStyle
 }
 
 export interface DraftDetail extends DraftSummary {
@@ -56,48 +45,37 @@ export interface DraftDetail extends DraftSummary {
   sources?: Source[] | null
 }
 
+export interface ProjectSummary {
+  id: string
+  title: string
+  description?: string | null
+  citationStyle: CitationStyle
+  starred: boolean
+  createdAt: string
+  updatedAt: string
+  chapterCount: number
+  wordCount: number
+  firstChapterId: string | null
+}
+
+// A project with its shared source list and its chapters, in order.
+export interface ProjectDetail {
+  id: string
+  title: string
+  description?: string | null
+  citationStyle: CitationStyle
+  starred: boolean
+  createdAt: string
+  updatedAt: string
+  sources: Source[]
+  drafts: DraftSummary[]
+  wordCount: number
+}
+
 export interface VersionSummary {
   id: string
   createdAt: string
-}
-
-/* ---------------------------- */
-/* FIXED: SentenceItem (single definition only)
-/* ---------------------------- */
-export interface SentenceVariation {
-  id: string
-  text: string
-}
-
-export interface SentenceItem {
-  id: string
-  text: string
-
-  variations?: SentenceVariation[]
-
-  paragraphIndex: number
-  sentenceIndex: number
-}
-
-export interface OutlineItem {
-  id: string
-  title: string
-  level: number
-  blockIndex: number
-}
-
-/* ---------------------------- */
-/* FIXED: consistent workspace model
-/* ---------------------------- */
-export interface ParagraphWorkspaceItem {
-  id: string
-  headingId: string
-  title: string
-  level: number
-  text: string
-  sentences: SentenceItem[]
-  wordCount: number
-  lengthStatus: 'too-short' | 'optimal' | 'too-long'
+  label?: string | null
 }
 
 export interface PreviewBlock {

@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react'
-import { BookMarked, Pencil, Plus, Quote, Search, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { BookMarked, Pencil, Plus, Quote, Search, Trash2, TextCursorInput, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { errorMessage } from '../lib/me'
+import { isValidCiteKey } from '../lib/shared/citations'
 import {
   CITATION_STYLES,
   emptySource,
+  ensureCiteKeys,
   inTextCitation,
   referenceListTitle,
   referenceText,
@@ -17,9 +19,18 @@ interface SourcesPanelProps {
   style: CitationStyle
   canInsert: boolean // false outside the Write stage, where there is no editor to insert into
   saveStatus: 'saved' | 'saving' | 'error'
+  /** Where the list lives: "this draft", or "every chapter" for a project. */
+  scope: 'draft' | 'project'
+  /** How many times the open chapter cites each source, by citeKey. */
+  citedCounts: Map<string, number>
+  /** A source to bring into view and highlight, e.g. from a citation's "Show source". */
+  focusKey?: string | null
   onChange: (sources: Source[]) => void
   onStyleChange: (style: CitationStyle) => void
+  /** Inserts the in-text citation as plain text (how citations worked before they were structured). */
   onInsert: (text: string) => void
+  /** Inserts a real citation that points at the source. */
+  onCite: (source: Source, locator: string) => void
   onClose: () => void
 }
 
@@ -28,15 +39,25 @@ export default function SourcesPanel({
   style,
   canInsert,
   saveStatus,
+  scope,
+  citedCounts,
+  focusKey,
   onChange,
   onStyleChange,
   onInsert,
+  onCite,
   onClose,
 }: SourcesPanelProps) {
   const [doi, setDoi] = useState('')
   const [lookupBusy, setLookupBusy] = useState(false)
   const [lookupError, setLookupError] = useState('')
   const [editing, setEditing] = useState<Source | null>(null)
+  const [locator, setLocator] = useState('')
+  const focusRef = useRef<HTMLLIElement | null>(null)
+
+  useEffect(() => {
+    if (focusKey) focusRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focusKey])
 
   async function handleLookup(event: FormEvent) {
     event.preventDefault()
@@ -58,8 +79,15 @@ export default function SourcesPanel({
 
   function saveEditing(source: Source) {
     const exists = sources.some((item) => item.id === source.id)
-    onChange(exists ? sources.map((item) => (item.id === source.id ? source : item)) : [...sources, source])
+    // A new source gets its cite key here; one that already has a key keeps it, so citations never move.
+    onChange(ensureCiteKeys(exists ? sources.map((item) => (item.id === source.id ? source : item)) : [...sources, source]).sources)
     setEditing(null)
+  }
+
+  function removeSource(source: Source) {
+    const uses = source.citeKey ? (citedCounts.get(source.citeKey) ?? 0) : 0
+    if (uses > 0 && !window.confirm(`This source is cited ${uses} time${uses === 1 ? '' : 's'} in this chapter. If you delete it, those citations will show as missing. Delete it?`)) return
+    onChange(sources.filter((item) => item.id !== source.id))
   }
 
   return (
@@ -112,9 +140,25 @@ export default function SourcesPanel({
           <Plus size={14} /> Add a source manually
         </button>
 
+        <p className="mz-muted">
+          {scope === 'project' ? 'These sources are shared by every chapter of the project.' : 'These sources belong to this draft.'}
+        </p>
+
+        <div className="mz-row">
+          <label htmlFor="mz-locator">Page or section for the next citation</label>
+          <input
+            id="mz-locator"
+            value={locator}
+            maxLength={60}
+            placeholder="optional: p. 7, §3.2, Eq. 4"
+            onChange={(event) => setLocator(event.target.value)}
+          />
+        </div>
+
         {editing && (
           <SourceForm
             source={editing}
+            otherKeys={sources.filter((item) => item.id !== editing.id).map((item) => item.citeKey ?? '')}
             onCancel={() => setEditing(null)}
             onSave={saveEditing}
           />
@@ -128,17 +172,37 @@ export default function SourcesPanel({
         ) : (
           <ul className="mz-source-list">
             {sources.map((source) => (
-              <li key={source.id} className="mz-source">
+              <li
+                key={source.id}
+                ref={source.citeKey && source.citeKey === focusKey ? focusRef : undefined}
+                className={`mz-source${source.citeKey && source.citeKey === focusKey ? ' is-focused' : ''}`}
+              >
+                {source.citeKey && (
+                  <span className="mz-cite-key" title="The key a citation uses to point at this source">
+                    {source.citeKey}
+                    {(citedCounts.get(source.citeKey) ?? 0) > 0 && <em> · cited {citedCounts.get(source.citeKey)}×</em>}
+                  </span>
+                )}
                 <p className="mz-source-text">{referenceText(source, style) || 'Untitled source'}</p>
                 <div className="mz-source-actions">
                   <button
                     type="button"
                     className="mz-secondary"
                     disabled={!canInsert}
-                    title={canInsert ? 'Insert at the cursor' : 'Switch to the Write tab to insert'}
-                    onClick={() => onInsert(inTextCitation(source, style))}
+                    title={canInsert ? 'Insert a citation at the cursor' : 'Switch to the Write tab to insert'}
+                    onClick={() => onCite(source, locator)}
                   >
-                    <Quote size={13} /> Insert {inTextCitation(source, style)}
+                    <Quote size={13} /> Cite {inTextCitation(source, style, { locator, number: 1 })}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Insert as plain text"
+                    title="Insert the citation as plain text instead"
+                    disabled={!canInsert}
+                    onClick={() => onInsert(inTextCitation(source, style, { locator }))}
+                  >
+                    <TextCursorInput size={14} />
                   </button>
                   <button
                     type="button"
@@ -152,7 +216,7 @@ export default function SourcesPanel({
                     type="button"
                     className="icon-button danger-button"
                     aria-label="Delete source"
-                    onClick={() => onChange(sources.filter((item) => item.id !== source.id))}
+                    onClick={() => removeSource(source)}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -168,10 +232,12 @@ export default function SourcesPanel({
 
 function SourceForm({
   source,
+  otherKeys,
   onSave,
   onCancel,
 }: {
   source: Source
+  otherKeys: string[]
   onSave: (source: Source) => void
   onCancel: () => void
 }) {
@@ -181,11 +247,22 @@ function SourceForm({
   const [container, setContainer] = useState(source.container)
   const [url, setUrl] = useState(source.url)
   const [doi, setDoi] = useState(source.doi)
+  const [citeKey, setCiteKey] = useState(source.citeKey ?? '')
+  const [notes, setNotes] = useState(source.notes ?? '')
+  const keyError =
+    citeKey.trim() && !isValidCiteKey(citeKey.trim())
+      ? 'Start with a letter; use letters, digits and - _ . : only.'
+      : otherKeys.includes(citeKey.trim())
+        ? 'Another source already uses this key.'
+        : ''
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (keyError) return
     onSave({
       ...source,
+      citeKey: citeKey.trim() || undefined,
+      notes: notes.trim() || undefined,
       authors: authors.split('\n').map((line) => line.trim()).filter(Boolean),
       title: title.trim(),
       year: year.trim(),
@@ -221,9 +298,14 @@ function SourceForm({
       <input id="mz-url" type="url" value={url} onChange={(event) => setUrl(event.target.value)} />
       <label htmlFor="mz-doi-field">DOI</label>
       <input id="mz-doi-field" value={doi} onChange={(event) => setDoi(event.target.value)} />
+      <label htmlFor="mz-citekey">Cite key (leave blank to assign one)</label>
+      <input id="mz-citekey" value={citeKey} maxLength={64} placeholder="smith2024" onChange={(event) => setCiteKey(event.target.value)} />
+      {keyError && <p className="mz-error" role="alert">{keyError}</p>}
+      <label htmlFor="mz-notes">Notes (the Assistant reads these to check claims)</label>
+      <textarea id="mz-notes" rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
       <div className="modal-actions">
         <button type="button" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="mz-primary">Save source</button>
+        <button type="submit" className="mz-primary" disabled={Boolean(keyError)}>Save source</button>
       </div>
     </form>
   )

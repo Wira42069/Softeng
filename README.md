@@ -2,8 +2,8 @@
 
 A guided writing workspace: pick a topic, draft in a focused editor, edit by structure, add citations and export to DOCX or PDF.
 
-- **Free plan:** up to 5 drafts, ad-supported, no AI.
-- **Pro plan:** AI sentence variations (Groq), unlimited drafts, no ads.
+- **Free plan:** up to 5 drafts (chapters count), ad-supported, hosted AI locked. You can still use the assistant with your own model (see below).
+- **Pro plan:** the hosted AI model (Groq), unlimited drafts, no ads.
 
 These rules are enforced on the server (`backend/src/lib/plans.ts`, `backend/src/index.ts`), not only in the UI.
 
@@ -53,7 +53,46 @@ Users can send feedback from the Dashboard or Projects page. Set `ADMIN_EMAILS` 
 
 ## Citations
 
-Open **Sources** (book icon) in the editor to add sources by DOI (looked up on Crossref) or manually. Insert an in-text citation at the cursor, pick APA or MLA, and the reference list is added to the Preview, DOCX and PDF exports.
+Open **Sources** (book icon) in the editor to add sources by DOI (looked up on Crossref) or manually. Each source gets a stable **cite key** (for example `smith2024`).
+Press **Cite** on a source to insert a real citation at the cursor: it shows as a chip such as "(Smith, 2024)", follows the chosen style (APA 7, MLA 9 or IEEE) and lets you add a page or section by clicking it.
+The reference list in Preview, DOCX, PDF and the exports lists the sources you cited. Older drafts that only have plain-text citations still list every source, as before. The small icon next to **Cite** still inserts the old plain-text form.
+
+## Multi-chapter projects
+
+A project groups chapters (a thesis, a report, a book) under one title, with one shared list of sources and one citation style. Create one from **New multi-chapter project** on the Projects page.
+The chapter rail in the editor sidebar reorders chapters by drag, and each chapter has a label, a word target and a stage (Topic, Outline, Drafting, Editing, Reflecting, Ready). Old standalone drafts are untouched and keep working as before.
+Every chapter is a draft, so it counts toward the Free plan's 5 drafts.
+
+## Exports
+
+Besides DOCX, PDF, plain text and copy, the Export menu offers **Markdown** (citations as text, Pandoc `[@key]` or `[[key]]` links), **LaTeX** (`\cite{key}`), **BibTeX** (cited sources only) and, for a project, a **LaTeX project .zip** (chapters, `main.tex`, `references.bib`) or a **Markdown chapters .zip**. Exports are generated on the server from the saved draft, so they follow the draft as last saved.
+
+## Writing assistant (five actions)
+
+Open **Assistant** in the editor: *Variations*, *Tighten*, *Outline*, *Draft paragraph* and *Check claims*. Everything it writes is grounded in the sources you tick and keeps your citation keys; keys it makes up are dropped with a warning.
+You choose what runs it (AI settings, in the Assistant header), on Free or Pro:
+
+| Choice | What it is |
+| --- | --- |
+| Automatic | The hosted model on Pro; the copy-prompt route on Free |
+| Copy prompt only | No model: copy the prompt into any assistant, paste the reply back |
+| FlowDraft hosted model | Groq, Pro only |
+| My Claude API key / My Gemini API key | Your own key |
+| Claude CLI / Antigravity (agy) CLI | The `claude` or `agy` program on the machine that runs the server |
+
+A personal key is kept in this browser's localStorage and sent with each request; the server uses it for that call only, never stores or logs it.
+The two CLI options start a program on the server, so they work only when `NODE_ENV` is not `production` or when `ENABLE_LOCAL_CLI_AI=true` is set in `backend/.env`. Leave it off on a shared deployment.
+
+## Tests
+
+```
+cd backend
+npm test           # vitest: citations, exports, the assistant (mocked providers), routes (mocked database)
+npm run typecheck  # type-checks src and tests
+node ../scripts/sync-shared.mjs   # after editing backend/src/lib/shared/*
+```
+
+`backend/src/lib/shared/` holds the pure code (citations, conversion, structure) used by both apps. `scripts/sync-shared.mjs` copies it to `frontend/src/lib/shared/`; a test fails if the copy has drifted. Edit the backend copy, never the generated one.
 
 ## Deploying
 
@@ -69,8 +108,9 @@ In production the backend requires `BETTER_AUTH_SECRET` and `FRONTEND_URL`.
 ## Project layout
 
 - `backend/` Express 5, Prisma (Postgres), Better-Auth, Groq, Stripe
-  - `src/lib/` plans, guards (login / Pro / admin), rate limits, Stripe client
-  - `src/routes/` billing, citations, feedback and admin
+  - `src/lib/` plans, guards (login / Pro / admin), rate limits, Stripe client, `shared/` (code shared with the frontend), `llm/` (assistant providers), `exports.ts`, `zip.ts`
+  - `src/routes/` billing, citations, feedback, admin, projects, ai and exports
+  - `tests/` vitest suites
 - `frontend/` React 19, Vite, TipTap
   - `src/pages/` Landing, Pricing, Login, ProjectsHome, NewDraft, Dashboard, Admin
-  - `src/lib/` plan hook (`me.ts`), billing, citation formatting
+  - `src/lib/` plan hook (`me.ts`), billing, citation formatting, assistant settings (`aiProvider.ts`), `shared/` (generated copy)

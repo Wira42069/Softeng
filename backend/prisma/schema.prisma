@@ -23,6 +23,7 @@ model User {
   stripeCustomerId     String?    @unique
   stripeSubscriptionId String?
   drafts        Draft[]
+  projects      Project[]
   accounts      Account[]
   sessions      Session[]
   feedback      Feedback[]
@@ -55,9 +56,36 @@ model Draft {
   deadline  String?
   starred   Boolean   @default(false)
   topic     String?
-  sources   Json?     // citation sources: Source[] (see backend/src/lib/sources.ts)
+  sources   Json?     // citation sources: Source[] (see backend/src/lib/sources.ts). Chapters of a Project use Project.sources instead.
+  // Multi-chapter projects (additive: a standalone draft has projectId = null and keeps its own sources).
+  projectId     String?
+  order         Int       @default(0)
+  chapterLabel  String?
+  targetWords   Int?
+  stage         String    @default("draft") // topic | outline | draft | editing | reflection | export
+  citationStyle String    @default("apa")   // apa | ieee | mla
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   versions  Version[]
+
+  @@index([projectId, order])
+}
+
+model Project {
+  id            String   @id @default(cuid())
+  title         String
+  description   String?
+  citationStyle String   @default("apa")
+  sources       Json     @default("[]") // shared by every chapter: Source[]
+  starred       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  userId String
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  drafts Draft[]
+
+  @@index([userId, updatedAt])
 }
 
 model Feedback {
@@ -75,6 +103,7 @@ model Version {
   id        String   @id @default(cuid())
   draftId   String
   content   Json
+  label     String?  // set on a named checkpoint
   createdAt DateTime @default(now())
   draft     Draft    @relation(fields: [draftId], references: [id], onDelete: Cascade)
 }

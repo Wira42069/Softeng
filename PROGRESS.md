@@ -54,3 +54,11 @@ NOT checked (needs a real database / Stripe / browser, so do this first on your 
 
 ## Ideas not done
 Replace the house-ad placeholder in `AdSlot.tsx` with a real ad network; institutional licenses; AI-generated outlines.
+
+## dev-mode: projects, structured citations, exports, assistant
+- [x] Multi-chapter projects (`/api/projects`, additive migration `20261220000000_projects_and_write_metadata`); standalone drafts unchanged
+- [x] Structured citations (TipTap `citation` node, cite keys, APA 7 / MLA 9 / IEEE), shared code in `backend/src/lib/shared` synced to the frontend
+- [x] Markdown, LaTeX, BibTeX and project `.zip` exports (`/api/exports/...`)
+- [x] Five-action assistant (`/api/ai/assist`); hosted Groq (Pro) or your own Claude / Gemini key, or local `claude` / `agy` CLI (`ENABLE_LOCAL_CLI_AI`)
+- [x] Named checkpoints in version history
+- [ ] Apply the migration to every real database: `cd backend && npx prisma migrate deploy` (not run against a real database yet)

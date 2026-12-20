@@ -9,6 +9,7 @@ import {
 import './index.css'
 import './projects.css'
 import './monetization.css'
+import './write.css'
 const Landing = lazy(() => import('./pages/Landing'))
 const Pricing = lazy(() => import('./pages/Pricing'))
 const Admin = lazy(() => import('./pages/Admin'))

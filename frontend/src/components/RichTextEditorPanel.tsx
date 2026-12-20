@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TextAlign from '@tiptap/extension-text-align'
@@ -6,25 +6,46 @@ import { TextStyle } from '@tiptap/extension-text-style'
 import FontFamily from '@tiptap/extension-font-family'
 import Color from '@tiptap/extension-color'
 import Placeholder from '@tiptap/extension-placeholder'
-import { Bold, Italic, AlignLeft, AlignCenter, AlignRight, Heading1, Heading2, Heading3, Palette, Type, Eye, EyeOff } from 'lucide-react'
+import { Bold, Italic, AlignLeft, AlignCenter, AlignRight, Heading1, Heading2, Heading3, Palette, Type, Eye, EyeOff, BookMarked, Trash2 } from 'lucide-react'
 import type { TipTapDoc } from '../types'
+import type { CitationStyle, Source } from '../lib/citations'
+import { markdownToBlocks, parseInline } from '../lib/shared/convert'
+import { CitationNode, citationLabel, setCitationContext } from './CitationNode'
 
 interface RichTextEditorPanelProps {
   content: TipTapDoc
   focusMode?: boolean
+  sources?: Source[]
+  citationStyle?: CitationStyle
   onContentChange: (content: TipTapDoc) => void
   onFocusModeToggle?: () => void
+  /** Called when a citation's "Show source" is pressed. */
+  onOpenSource?: (citeKey: string) => void
+}
+
+// The citation under the cursor, when one is selected.
+interface SelectedCitation {
+  pos: number
+  citeKey: string
+  locator: string
 }
 
 export default function RichTextEditorPanel({
   content,
   focusMode = false,
+  sources = [],
+  citationStyle = 'apa',
   onContentChange,
   onFocusModeToggle,
+  onOpenSource,
 }: RichTextEditorPanelProps) {
+  const [citation, setCitation] = useState<SelectedCitation | null>(null)
+  const [locatorDraft, setLocatorDraft] = useState('')
+
   const editor = useEditor({
     extensions: [
       StarterKit,
+      CitationNode,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TextStyle,
       FontFamily,
@@ -35,7 +56,49 @@ export default function RichTextEditorPanel({
     onUpdate: ({ editor }) => {
       onContentChange(editor.getJSON() as TipTapDoc)
     },
+    onSelectionUpdate: ({ editor }) => announceSelection(editor),
   })
+
+  // Citations are drawn from the source list in the chosen style.
+  useEffect(() => {
+    setCitationContext(sources, citationStyle, content)
+  }, [sources, citationStyle, content])
+
+  // Tells the Assistant what is selected (or, with nothing selected, the paragraph the cursor is in).
+  // A citation travels as its [@key] token, so the assistant sees what each sentence cites.
+  function announceSelection(ed: NonNullable<typeof editor>) {
+    const { state } = ed
+    const { from, to, empty } = state.selection
+    const leaf = (node: { type: { name: string }; attrs: Record<string, unknown> }) =>
+      node.type.name === 'citation' ? `[@${String(node.attrs.citeKey)}${node.attrs.locator ? `, ${String(node.attrs.locator)}` : ''}]` : ''
+    const selection = empty ? '' : state.doc.textBetween(from, to, '\n\n', leaf)
+    const parent = state.selection.$from.parent
+    const paragraph = parent.textBetween(0, parent.content.size, ' ', leaf)
+    window.dispatchEvent(new CustomEvent('flowdraft:selection', { detail: { selection, paragraph } }))
+
+    const node = (state.selection as unknown as { node?: { type: { name: string }; attrs: Record<string, unknown> } }).node
+    if (node && node.type.name === 'citation') {
+      const locator = typeof node.attrs.locator === 'string' ? node.attrs.locator : ''
+      setCitation({ pos: from, citeKey: String(node.attrs.citeKey ?? ''), locator })
+      setLocatorDraft(locator)
+    } else {
+      setCitation(null)
+    }
+  }
+
+  function commitLocator() {
+    if (!editor || !citation) return
+    const next = locatorDraft.trim()
+    if (next === citation.locator) return
+    editor
+      .chain()
+      .command(({ tr }) => {
+        tr.setNodeMarkup(citation.pos, undefined, { citeKey: citation.citeKey, locator: next || null })
+        return true
+      })
+      .setNodeSelection(citation.pos)
+      .run()
+  }
 
   useEffect(() => {
     if (editor) {
@@ -56,9 +119,31 @@ export default function RichTextEditorPanel({
         editor?.chain().focus().insertContent(text).run()
       }
     }
+    // A real citation, from the Sources panel's Cite button.
+    function handleCitation(event: Event) {
+      const detail = (event as CustomEvent<{ citeKey: string; locator?: string }>).detail
+      if (!detail?.citeKey) return
+      editor?.chain().focus().insertContent({ type: 'citation', attrs: { citeKey: detail.citeKey, locator: detail.locator?.trim() || null } }).run()
+    }
+    // Text from the Assistant. [@key] tokens for sources the person has become citations; any other
+    // token stays as the text it was. An inline reply replaces the selection; blocks go in at the cursor.
+    function handleAiText(event: Event) {
+      const detail = (event as CustomEvent<{ text: string; inline: boolean }>).detail
+      if (!detail?.text) return
+      const known = new Set(sources.map((s) => s.citeKey).filter(Boolean))
+      const isKnown = (key: string) => known.has(key)
+      const nodes = detail.inline ? parseInline(detail.text, { isKnownKey: isKnown }) : markdownToBlocks(detail.text, isKnown)
+      editor?.chain().focus().insertContent(nodes as never).run()
+    }
     window.addEventListener('flowdraft:insert-text', handleInsert)
-    return () => window.removeEventListener('flowdraft:insert-text', handleInsert)
-  }, [editor])
+    window.addEventListener('flowdraft:insert-citation', handleCitation)
+    window.addEventListener('flowdraft:apply-ai-text', handleAiText)
+    return () => {
+      window.removeEventListener('flowdraft:insert-text', handleInsert)
+      window.removeEventListener('flowdraft:insert-citation', handleCitation)
+      window.removeEventListener('flowdraft:apply-ai-text', handleAiText)
+    }
+  }, [editor, sources])
 
   if (!editor) return null
 
@@ -174,6 +259,42 @@ export default function RichTextEditorPanel({
           </button>
         )}
       </div>
+
+      {citation && (
+        <div className="citation-inspector" role="group" aria-label="Citation details">
+          <span className="citation-inspector-label">
+            <BookMarked size={14} /> {citationLabel(citation.citeKey, citation.locator).text}
+          </span>
+          <label className="citation-inspector-field">
+            Page or section
+            <input
+              value={locatorDraft}
+              placeholder="p. 7, §3.2, Eq. 4"
+              maxLength={60}
+              onChange={(event) => setLocatorDraft(event.target.value)}
+              onBlur={commitLocator}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  commitLocator()
+                }
+              }}
+            />
+          </label>
+          {onOpenSource && (
+            <button type="button" className="soft-button compact-button" onClick={() => onOpenSource(citation.citeKey)}>
+              Show source
+            </button>
+          )}
+          <button
+            type="button"
+            className="soft-button compact-button"
+            onClick={() => editor.chain().focus().deleteSelection().run()}
+          >
+            <Trash2 size={13} /> Remove
+          </button>
+        </div>
+      )}
 
       <div className="editor-surface">
         <EditorContent editor={editor} />

@@ -11,13 +11,15 @@ import {
   ChevronRight,
   Trash2,
   MessageSquare,
+  BookCopy,
 } from 'lucide-react'
 import AdSlot from '../components/AdSlot'
 import FeedbackDialog from '../components/FeedbackDialog'
+import NewProjectDialog from '../components/NewProjectDialog'
 import UpgradePrompt from '../components/UpgradePrompt'
 import { api } from '../lib/api'
 import { errorCode } from '../lib/me'
-import type { DraftSummary } from '../types'
+import type { DraftSummary, ProjectSummary } from '../types'
 
 interface UserInfo {
   id: string
@@ -137,7 +139,11 @@ function getInitials(name: string) {
 export default function ProjectsHome() {
   const navigate = useNavigate()
   const [user, setUser] = useState<UserInfo | null>(null)
+  // Every draft, chapters included: the free plan's limit counts them all.
   const [drafts, setDrafts] = useState<DraftSummary[]>([])
+  // Multi-chapter projects. Their chapters are drafts too, but they are shown inside their project.
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [showNewProject, setShowNewProject] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeTopic, setActiveTopic] = useState('All')
   const [sidebarActive, setSidebarActive] = useState('projects')
@@ -163,13 +169,16 @@ export default function ProjectsHome() {
   useEffect(() => {
     async function init() {
       try {
-        const [userRes, draftsRes] = await Promise.all([
+        const [userRes, draftsRes, projectsRes] = await Promise.all([
           api.get<UserInfo>('/api/me'),
           api.get<DraftSummary[]>('/api/drafts'),
+          // A failure here must not hide the standalone drafts.
+          api.get<ProjectSummary[]>('/api/projects').catch(() => ({ data: [] as ProjectSummary[] })),
         ])
         setUser(userRes.data)
         setNicknameDraft(userRes.data.nickname || '')
         setDrafts(draftsRes.data)
+        setProjects(projectsRes.data)
 
         // Returning from Stripe Checkout. The webhook can take a few seconds to flip the plan.
         if (new URLSearchParams(window.location.search).get('upgraded') === '1') {
@@ -219,6 +228,50 @@ export default function ProjectsHome() {
         return
       }
       console.error(err)
+    }
+  }
+
+  function handleCreateProject() {
+    if (atLimit) {
+      setUpgradeReason(limitMessage)
+      return
+    }
+    setShowNewProject(true)
+  }
+
+  async function handleOpenProject(project: ProjectSummary) {
+    if (project.firstChapterId) {
+      navigate(`/dashboard/${project.firstChapterId}`)
+      return
+    }
+    // A project with no chapters left starts again from a first one.
+    try {
+      const res = await api.post<DraftSummary>(`/api/projects/${project.id}/chapters`, {})
+      navigate(`/dashboard/${res.data.id}`)
+    } catch (err) {
+      if (errorCode(err) === 'DRAFT_LIMIT') setUpgradeReason(limitMessage)
+      else window.alert('Could not open this project. Please try again.')
+    }
+  }
+
+  async function handleToggleProjectStar(projectId: string, starred: boolean) {
+    setProjects((current) => current.map((p) => (p.id === projectId ? { ...p, starred } : p)))
+    try {
+      await api.patch(`/api/projects/${projectId}`, { starred })
+    } catch {
+      setProjects((current) => current.map((p) => (p.id === projectId ? { ...p, starred: !starred } : p)))
+    }
+  }
+
+  async function handleDeleteProject(project: ProjectSummary) {
+    const chapters = `${project.chapterCount} chapter${project.chapterCount === 1 ? '' : 's'}`
+    if (!window.confirm(`Delete "${project.title}" and its ${chapters}? This cannot be undone.`)) return
+    try {
+      await api.delete(`/api/projects/${project.id}`)
+      setProjects((current) => current.filter((p) => p.id !== project.id))
+      setDrafts((current) => current.filter((d) => d.projectId !== project.id))
+    } catch {
+      window.alert('Could not delete this project. Please try again.')
     }
   }
 
@@ -283,8 +336,11 @@ export default function ProjectsHome() {
     }
   }
 
+  // The cards, topics and deadlines below are about standalone drafts; a chapter lives in its project.
+  const standalone = drafts.filter((draft) => !draft.projectId)
+
   const sortedTopics = Array.from(
-    drafts.reduce((topicCounts, draft) => {
+    standalone.reduce((topicCounts, draft) => {
       const topic = normalizeTopic(draft.topic)
       topicCounts.set(topic, (topicCounts.get(topic) || 0) + 1)
       return topicCounts
@@ -299,7 +355,7 @@ export default function ProjectsHome() {
 
   const urgentDeadline = (() => {
     const todayMs = new Date().setHours(0, 0, 0, 0)
-    const draftsWithDeadlines = drafts
+    const draftsWithDeadlines = standalone
       .map((draft) => {
         const deadlineMs = parseDeadline(draft.deadline)
         return deadlineMs === null ? null : { draft, deadlineMs }
@@ -318,7 +374,14 @@ export default function ProjectsHome() {
       .sort((a, b) => b.deadlineMs - a.deadlineMs)[0] || null
   })()
 
-  const filteredDrafts = drafts.filter((draft) => {
+  const filteredProjects = projects.filter(
+    (project) =>
+      activeTopic === 'All' &&
+      (!searchQuery || project.title.toLowerCase().includes(searchQuery.toLowerCase())) &&
+      (sidebarActive !== 'starred' || project.starred),
+  )
+
+  const filteredDrafts = standalone.filter((draft) => {
     const matchesSearch =
       !searchQuery ||
       draft.title.toLowerCase().includes(searchQuery.toLowerCase())
@@ -339,8 +402,6 @@ export default function ProjectsHome() {
     )
   }
 
-  console.log("Project home drafts:", drafts)
-
   return (
     <div className="projects-shell">
       {/* ── Sidebar ── */}
@@ -357,6 +418,15 @@ export default function ProjectsHome() {
         >
           <FilePlus2 size={18} />
           CREATE NEW DRAFT
+        </button>
+
+        <button
+          className="projects-create-btn projects-create-secondary"
+          type="button"
+          onClick={handleCreateProject}
+        >
+          <BookCopy size={18} />
+          NEW MULTI-CHAPTER PROJECT
         </button>
 
         <nav className="projects-nav">
@@ -518,7 +588,7 @@ export default function ProjectsHome() {
               </div>
               <span className="projects-stat-label">Projects</span>
               <span className="projects-stat-value">
-                {drafts.length}{' '}
+                {standalone.length + projects.length}{' '}
                 <span className="projects-stat-unit">projects</span>
               </span>
             </div>
@@ -569,7 +639,7 @@ export default function ProjectsHome() {
                 onClick={() => setActiveTopic('All')}
               >
                 All
-                <span className="projects-topic-count">{drafts.length}</span>
+                <span className="projects-topic-count">{standalone.length + projects.length}</span>
               </button>
               {sortedTopics.map(([topic, count]) => (
                 <button
@@ -586,7 +656,7 @@ export default function ProjectsHome() {
           </section>
 
           {/* Project Cards Grid */}
-          {filteredDrafts.length === 0 ? (
+          {filteredDrafts.length === 0 && filteredProjects.length === 0 ? (
             <div className="projects-empty">
               <FolderOpen size={48} />
               <p>
@@ -615,6 +685,66 @@ export default function ProjectsHome() {
                   <p>Start writing immediately</p>
                 </div>
               </article>
+              <article className="project-card create-draft-card" onClick={handleCreateProject}>
+                <div className="project-card-body create-draft-body">
+                  <BookCopy size={40} />
+                  <h4>Multi-chapter project</h4>
+                  <p>A thesis or report, chapter by chapter</p>
+                </div>
+              </article>
+              {filteredProjects.map((project, index) => {
+                const accentColor = FALLBACK_ACCENT_COLORS[index % FALLBACK_ACCENT_COLORS.length]
+                return (
+                  <article key={project.id} className="project-card" onClick={() => void handleOpenProject(project)}>
+                    <div className="project-card-accent" style={{ backgroundColor: accentColor }} />
+                    <div className="project-card-body">
+                      <div className="project-card-title-row">
+                        <h4 className="project-card-title">{project.title}</h4>
+                        <button
+                          className={`project-card-star ${project.starred ? 'is-starred' : ''}`}
+                          type="button"
+                          aria-label={project.starred ? 'Remove from starred' : 'Add to starred'}
+                          title={project.starred ? 'Remove from starred' : 'Add to starred'}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void handleToggleProjectStar(project.id, !project.starred)
+                          }}
+                        >
+                          <Star size={18} fill={project.starred ? 'currentColor' : 'none'} />
+                        </button>
+                      </div>
+
+                      <div className="project-card-meta">
+                        <div className="project-card-progress-row">
+                          <span className="project-card-progress-label project-card-kind">
+                            <BookCopy size={13} /> {project.chapterCount} chapter{project.chapterCount === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                        <div className="project-card-wordcount">{project.wordCount.toLocaleString()} words</div>
+                      </div>
+
+                      <div className="project-card-footer">
+                        <span className="project-card-date">{project.description?.trim() || 'Multi-chapter project'}</span>
+                        <div className="project-card-footer-actions">
+                          <button
+                            className="project-card-delete"
+                            type="button"
+                            aria-label="Delete multi-chapter project"
+                            title="Delete project and its chapters"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void handleDeleteProject(project)
+                            }}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                          <ChevronRight size={16} className="project-card-arrow" />
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
               {filteredDrafts.map((draft, index) => {
                 const wordLabel = getActivityStage(draft).label
                 const accentColor = getAccentColor(draft, index)
@@ -703,6 +833,17 @@ export default function ProjectsHome() {
       )}
 
       {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
+
+      {showNewProject && (
+        <NewProjectDialog
+          onClose={() => setShowNewProject(false)}
+          onLimit={setUpgradeReason}
+          onCreated={(project) => {
+            const first = project.drafts[0]
+            navigate(first ? `/dashboard/${first.id}` : '/projects')
+          }}
+        />
+      )}
     </div>
   )
 }

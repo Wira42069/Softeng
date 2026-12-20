@@ -1,23 +1,28 @@
-// Citation sources and APA 7 / MLA 9 formatting. Keep the Source shape in sync with
-// backend/src/lib/sources.ts. Formatting here is intentionally simple and covers the
-// common cases (journal articles, web pages, books); it is not a full CSL engine.
+// Citation sources and formatting for the browser. The formatter itself (APA 7, IEEE, MLA 9,
+// locators, cite keys, BibTeX) is shared with the backend: see lib/shared/citations.ts. This file
+// keeps the small helpers the screens use.
 
-export interface Source {
-  id: string
-  authors: string[] // each as "Family, Given"
-  title: string
-  year: string
-  container: string // journal, website or publisher
-  url: string
-  doi: string
-}
+import {
+  collectCitedKeys,
+  ensureCiteKeys,
+  escapeHtml,
+  inTextCitation,
+  referenceEntries,
+  referenceList,
+  referenceListTitle,
+  referenceText,
+  sourcesByKey,
+} from './shared/citations'
+import { CITATION_STYLE_INFO, CITATION_STYLES as STYLE_IDS, isCitationStyle } from './shared/types'
+import type { CitationStyle, Source, TipTapDoc } from './shared/types'
 
-export type CitationStyle = 'apa' | 'mla'
+export type { CitationStyle, Source }
+export { ensureCiteKeys, escapeHtml, inTextCitation, referenceEntries, referenceListTitle, referenceText, sourcesByKey }
 
-export const CITATION_STYLES: { value: CitationStyle; label: string }[] = [
-  { value: 'apa', label: 'APA' },
-  { value: 'mla', label: 'MLA' },
-]
+export const CITATION_STYLES: { value: CitationStyle; label: string }[] = STYLE_IDS.map((value) => ({
+  value,
+  label: CITATION_STYLE_INFO[value].label,
+}))
 
 export function emptySource(): Source {
   return {
@@ -31,143 +36,28 @@ export function emptySource(): Source {
   }
 }
 
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+export interface BuiltReferences {
+  title: string
+  entries: string[]
+  /** Cited keys that have no source (a source was deleted after it was cited). */
+  missing: string[]
 }
 
-function parseAuthor(raw: string): { family: string; given: string } {
-  const [family, ...rest] = raw.split(',')
-  return { family: family.trim(), given: rest.join(',').trim() }
-}
-
-function initials(given: string): string {
-  return given
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => `${part[0].toUpperCase()}.`)
-    .join(' ')
-}
-
-function endWithPeriod(text: string): string {
-  const trimmed = text.trim()
-  if (!trimmed) return ''
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`
-}
-
-function shortTitle(title: string): string {
-  const words = title.trim().split(/\s+/).filter(Boolean)
-  return words.length > 4 ? `${words.slice(0, 4).join(' ')}...` : words.join(' ')
-}
-
-function link(source: Source): string {
-  return source.doi ? `https://doi.org/${source.doi}` : source.url
-}
-
-function lastNames(source: Source): string[] {
-  return source.authors.map((author) => parseAuthor(author).family).filter(Boolean)
-}
-
-/* ---------------------------- */
-/* IN-TEXT CITATIONS            */
-/* ---------------------------- */
-
-export function inTextCitation(source: Source, style: CitationStyle): string {
-  const names = lastNames(source)
-
-  if (style === 'mla') {
-    if (names.length === 0) return `("${shortTitle(source.title) || 'Untitled'}")`
-    if (names.length === 1) return `(${names[0]})`
-    if (names.length === 2) return `(${names[0]} and ${names[1]})`
-    return `(${names[0]} et al.)`
-  }
-
-  const year = source.year || 'n.d.'
-  if (names.length === 0) return `(${shortTitle(source.title) || 'Untitled'}, ${year})`
-  if (names.length === 1) return `(${names[0]}, ${year})`
-  if (names.length === 2) return `(${names[0]} & ${names[1]}, ${year})`
-  return `(${names[0]} et al., ${year})`
-}
-
-/* ---------------------------- */
-/* REFERENCE LIST ENTRIES       */
-/* ---------------------------- */
-
-function apaAuthor(raw: string): string {
-  const { family, given } = parseAuthor(raw)
-  return given ? `${family}, ${initials(given)}` : family
-}
-
-function apaAuthors(authors: string[]): string {
-  const list = authors.map(apaAuthor).filter(Boolean)
-  if (list.length === 0) return ''
-  if (list.length === 1) return list[0]
-  if (list.length === 2) return `${list[0]}, & ${list[1]}`
-  if (list.length > 20) return `${list.slice(0, 19).join(', ')}, . . . ${list[list.length - 1]}`
-  return `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}`
-}
-
-function apaReference(source: Source): string {
-  const authors = apaAuthors(source.authors)
-  const year = source.year || 'n.d.'
-  const title = endWithPeriod(source.title)
-  const container = endWithPeriod(source.container)
-  const tail = [container, link(source)].filter(Boolean).join(' ')
-
-  const head = authors ? `${authors} (${year}). ${title}` : `${title} (${year}).`
-  return [head, tail].filter(Boolean).join(' ').trim()
-}
-
-function mlaAuthors(authors: string[]): string {
-  const list = authors.map(parseAuthor).filter((author) => author.family)
-  if (list.length === 0) return ''
-
-  const first = list[0].given ? `${list[0].family}, ${list[0].given}` : list[0].family
-  if (list.length === 1) return endWithPeriod(first)
-  if (list.length === 2) {
-    const second = list[1].given ? `${list[1].given} ${list[1].family}` : list[1].family
-    return endWithPeriod(`${first}, and ${second}`)
-  }
-  return `${first}, et al.`
-}
-
-function mlaReference(source: Source): string {
-  const authors = mlaAuthors(source.authors)
-  const title = source.title ? `"${endWithPeriod(source.title)}"` : ''
-  const tail = endWithPeriod([source.container, source.year, link(source)].filter(Boolean).join(', '))
-  return [authors, title, tail].filter(Boolean).join(' ').trim()
-}
-
-export function referenceText(source: Source, style: CitationStyle): string {
-  return style === 'mla' ? mlaReference(source) : apaReference(source)
-}
-
-export function referenceListTitle(style: CitationStyle): string {
-  return style === 'mla' ? 'Works Cited' : 'References'
-}
-
-function sortKey(source: Source): string {
-  return (lastNames(source)[0] ?? source.title).toLowerCase()
-}
-
-// Alphabetical, as both APA and MLA require. Sources with no content are skipped.
-export function referenceEntries(sources: Source[], style: CitationStyle): string[] {
-  return sources
-    .filter((source) => source.title.trim() || source.authors.length > 0)
-    .slice()
-    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)))
-    .map((source) => referenceText(source, style))
+// The reference list for a document. When the document has structured citations, the list holds
+// the sources it cites. A draft written before citations were structured has none, so it lists
+// every source, as it always did.
+export function buildReferences(doc: TipTapDoc, sources: Source[], style: CitationStyle): BuiltReferences {
+  const cited = collectCitedKeys(doc)
+  if (cited.length === 0) return { title: referenceListTitle(style), entries: referenceEntries(sources, style), missing: [] }
+  const list = referenceList(cited, sourcesByKey(sources), style)
+  return { title: list.title, entries: list.entries.map((e) => e.text), missing: list.missing }
 }
 
 // HTML appended to the preview and the PDF export. All text is escaped.
-export function referencesHtml(sources: Source[], style: CitationStyle): string {
-  const entries = referenceEntries(sources, style)
-  if (entries.length === 0) return ''
-  const items = entries.map((entry) => `<p>${escapeHtml(entry)}</p>`).join('')
-  return `<h2>${escapeHtml(referenceListTitle(style))}</h2>${items}`
+export function referencesHtmlFor(doc: TipTapDoc, sources: Source[], style: CitationStyle): string {
+  const refs = buildReferences(doc, sources, style)
+  if (refs.entries.length === 0) return ''
+  return `<h2>${escapeHtml(refs.title)}</h2>${refs.entries.map((entry) => `<p>${escapeHtml(entry)}</p>`).join('')}`
 }
 
 /* ---------------------------- */
@@ -178,7 +68,8 @@ const STYLE_KEY = 'flowdraft-citation-style'
 
 export function loadCitationStyle(): CitationStyle {
   try {
-    return localStorage.getItem(STYLE_KEY) === 'mla' ? 'mla' : 'apa'
+    const stored = localStorage.getItem(STYLE_KEY)
+    return isCitationStyle(stored) ? stored : 'apa'
   } catch {
     return 'apa'
   }

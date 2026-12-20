@@ -9,6 +9,11 @@ import type {
 
 import { api } from './api'
 import { splitToSentences } from './sentences'
+import { buildReferences } from './citations'
+import { citationNumbers, citationText, collectCitedKeys, sourcesByKey } from './shared/citations'
+import { countWords as countWordsShared, docToHtml as docToHtmlShared, docToPlainText, docToText as docToTextShared } from './shared/convert'
+import { getParagraphWorkspaces as getParagraphWorkspacesShared, updateParagraphSentences as updateParagraphSentencesShared } from './shared/structure'
+import type { CitationStyle, Source } from './shared/types'
 
 export const emptyDoc: TipTapDoc = {
   type: 'doc',
@@ -52,13 +57,36 @@ export function ensureParagraphWorkspaces(doc: TipTapDoc): TipTapDoc {
 /* TEXT UTILITIES              */
 /* ---------------------------- */
 
+// The words a reader sees. Citation chips are not words, and neither is the full stop left after one.
 export function docToText(doc: TipTapDoc): string {
-  return collectText(doc.content).replace(/\s+/g, ' ').trim()
+  return docToPlainText(doc)
 }
 
 export function countWords(doc: TipTapDoc): number {
-  const text = docToText(doc)
-  return text ? text.split(/\s+/).length : 0
+  return countWordsShared(doc)
+}
+
+// How many times the document cites each source, by citeKey.
+export function citationCounts(doc: TipTapDoc): Map<string, number> {
+  const counts = new Map<string, number>()
+  const walk = (nodes: TipTapNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (node.type === 'citation' && typeof node.attrs?.citeKey === 'string') {
+        counts.set(node.attrs.citeKey, (counts.get(node.attrs.citeKey) ?? 0) + 1)
+      }
+      walk(node.content)
+    }
+  }
+  walk(doc.content)
+  return counts
+}
+
+// The text with each citation written out in the chosen style, followed by the reference list:
+// what Copy and the .txt export give.
+export function docToExportText(doc: TipTapDoc, sources: Source[], style: CitationStyle): string {
+  const body = docToTextShared(doc, sourcesByKey(sources), style)
+  const refs = buildReferences(doc, sources, style)
+  return refs.entries.length ? `${body}\n\n${refs.title}\n\n${refs.entries.join('\n')}` : body
 }
 
 export function countCharacters(doc: TipTapDoc): number {
@@ -254,150 +282,19 @@ export function deleteOutlineBlock(doc: TipTapDoc, blockIndex: number): TipTapDo
 /* WORKSPACE                   */
 /* ---------------------------- */
 
-function computeLengthStatus(wordCount: number): 'too-short' | 'optimal' | 'too-long' {
-  if (wordCount < 10) return 'too-short'
-  if (wordCount > 50) return 'too-long'
-  return 'optimal'
+// The sections of the document, each with its sentences. Text before the first heading is a section
+// of its own. Sentences carry their citations as [@key] tokens (see lib/shared/structure.ts).
+export function getParagraphWorkspaces(doc: TipTapDoc): ParagraphWorkspaceItem[] {
+  return getParagraphWorkspacesShared(doc)
 }
 
-export function getParagraphWorkspaces(
-  doc: TipTapDoc,
-): ParagraphWorkspaceItem[] {
-  const result: ParagraphWorkspaceItem[] = []
-
-  for (let i = 0; i < doc.content.length; i++) {
-    const node = doc.content[i]
-
-    if (node.type !== 'heading') continue
-
-    const headingId = String(
-      node.attrs?.id ?? `heading-${i}`,
-    )
-
-    const level =
-      Number(node.attrs?.level ?? 1) || 1
-
-    const sentences: SentenceItem[] = []
-
-    let combinedText = ''
-
-    let j = i + 1
-
-    while (
-      j < doc.content.length &&
-      doc.content[j].type !== 'heading'
-    ) {
-      const current = doc.content[j]
-
-      if (current.type === 'paragraph') {
-        const paragraphText =
-          collectText(current.content)
-
-        combinedText +=
-          (combinedText ? '\n\n' : '') +
-          paragraphText
-
-        const split =
-          splitToSentences(
-            paragraphText,
-            headingId,
-            j
-          )
-
-        split.forEach(
-          (sentence, sentenceIndex) => {
-            sentences.push({
-              ...sentence,
-              paragraphIndex: j,
-              sentenceIndex,
-            })
-          },
-        )
-      }
-
-      j++
-    }
-
-    const wordCount = combinedText
-      .split(/\s+/)
-      .filter(Boolean).length
-
-    const lengthStatus =
-      computeLengthStatus(wordCount)
-
-    result.push({
-      id: `paragraph-${headingId}`,
-      headingId,
-      title: collectText(node.content),
-      level,
-      text: combinedText,
-      sentences,
-      wordCount,
-      lengthStatus,
-    })
-  }
-
-  return result
-}
-
-export function removeParagraphByHeading(doc: TipTapDoc, headingId: string): TipTapDoc {
-  const nodes = [...doc.content]
-  const headingIndex = nodes.findIndex(n => n.type === 'heading' && n.attrs?.id === headingId)
-  if (headingIndex === -1) return doc
-  nodes.splice(headingIndex, 2)
-  return { type: 'doc', content: nodes }
-}
-
+// Writes edited sentences back into their paragraphs. Citations, bold and italics survive.
 export function updateParagraphSentences(
   doc: TipTapDoc,
   _headingId: string,
   newSentences: SentenceItem[],
 ): TipTapDoc {
-  const nodes = [...doc.content]
-
-  const grouped =
-    new Map<number, SentenceItem[]>()
-
-  for (const sentence of newSentences) {
-    const current =
-      grouped.get(
-        sentence.paragraphIndex,
-      ) ?? []
-
-    current.push(sentence)
-
-    grouped.set(
-      sentence.paragraphIndex,
-      current,
-    )
-  }
-
-  for (const [
-    paragraphIndex,
-    sentences,
-  ] of grouped) {
-    const text = sentences
-      .map(s => s.text.trim())
-      .filter(Boolean)
-      .join(' ')
-
-    nodes[paragraphIndex] = {
-      ...nodes[paragraphIndex],
-      content: text
-        ? [
-            {
-              type: 'text',
-              text,
-            },
-          ]
-        : [],
-    }
-  }
-
-  return {
-    type: 'doc',
-    content: nodes,
-  }
+  return updateParagraphSentencesShared(doc, newSentences)
 }
 
 export function updateParagraphText(
@@ -427,55 +324,10 @@ export function updateParagraphText(
 /* PREVIEW & EXPORT            */
 /* ---------------------------- */
 
-function tiptapNodeToHtml(
-  node: TipTapNode,
-): string {
-  if (node.type === 'text') {
-    let text = node.text ?? ''
-
-    if (node.marks?.some(m => m.type === 'bold')) {
-      text = `<strong>${text}</strong>`
-    }
-
-    if (node.marks?.some(m => m.type === 'italic')) {
-      text = `<em>${text}</em>`
-    }
-
-    return text
-  }
-
-  if (node.type === 'paragraph') {
-    return `<p>${
-      node.content
-        ?.map(tiptapNodeToHtml)
-        .join('') ?? ''
-    }</p>`
-  }
-
-  if (node.type === 'heading') {
-    const level =
-      Number(node.attrs?.level ?? 1)
-
-    return `<h${level}>${
-      node.content
-        ?.map(tiptapNodeToHtml)
-        .join('') ?? ''
-    }</h${level}>`
-  }
-
-  return (
-    node.content
-      ?.map(tiptapNodeToHtml)
-      .join('') ?? ''
-  )
-}
-
-export function docToHtml(
-  doc: TipTapDoc,
-): string {
-  return doc.content
-    .map(tiptapNodeToHtml)
-    .join('')
+// The document as HTML for the preview and the PDF export: citations written out in the chosen style,
+// font, colour, underline and alignment kept, everything escaped.
+export function docToHtml(doc: TipTapDoc, sources: Source[] = [], style: CitationStyle = 'apa'): string {
+  return docToHtmlShared(doc, { byKey: sourcesByKey(sources), style })
 }
 
 export function docToPreviewBlocks(doc: TipTapDoc): PreviewBlock[] {
@@ -488,99 +340,130 @@ export function docToPreviewBlocks(doc: TipTapDoc): PreviewBlock[] {
   })
 }
 
-// `references` is the formatted bibliography (see referenceEntries in lib/citations.ts).
+// A DOCX of the draft. Citations are written out in the chosen style and the reference list is
+// appended, so it reads the same as the preview and the PDF. Bold, italic, underline, colour, font,
+// alignment, headings, lists and quotes are kept.
 export async function buildDocxBlob(
   title: string,
   doc: TipTapDoc,
-  references?: { heading: string; entries: string[] },
+  ctx: { sources: Source[]; style: CitationStyle } = { sources: [], style: 'apa' },
 ): Promise<Blob> {
   const docx = await import('docx')
+  const byKey = sourcesByKey(ctx.sources)
+  const numbers = citationNumbers(collectCitedKeys(doc))
 
-  const children: any[] = []
-
-  // Title
-  children.push(
-    new docx.Paragraph({
-      heading: docx.HeadingLevel.TITLE,
-      children: [
-        new docx.TextRun({
-          text: title,
-        }),
-      ],
-    }),
-  )
-
-  // Helper (now uses lazy-loaded docx)
-  function nodeToRuns(node: TipTapNode): any[] {
-    if (node.type === 'text') {
-      return [
-        new docx.TextRun({
-          text: node.text ?? '',
-          bold: node.marks?.some(m => m.type === 'bold'),
-          italics: node.marks?.some(m => m.type === 'italic'),
-        }),
-      ]
-    }
-
-    return node.content?.flatMap(nodeToRuns) ?? []
+  const alignments: Record<string, (typeof docx.AlignmentType)[keyof typeof docx.AlignmentType]> = {
+    center: docx.AlignmentType.CENTER,
+    right: docx.AlignmentType.RIGHT,
+    justify: docx.AlignmentType.JUSTIFIED,
   }
+  const headings = [
+    docx.HeadingLevel.HEADING_1,
+    docx.HeadingLevel.HEADING_2,
+    docx.HeadingLevel.HEADING_3,
+    docx.HeadingLevel.HEADING_4,
+    docx.HeadingLevel.HEADING_5,
+    docx.HeadingLevel.HEADING_6,
+  ]
 
-  // Body
-  for (const node of doc.content) {
-    if (node.type === 'heading') {
-      const level = Number(node.attrs?.level ?? 1)
+  const hex = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined
+    const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(value.trim())
+    if (!m) return undefined
+    return (m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1]).toUpperCase()
+  }
+  const firstFont = (value: unknown): string | undefined =>
+    typeof value === 'string' ? value.split(',')[0].replace(/['"]/g, '').trim() || undefined : undefined
 
-      const headingMap: Record<number, any> = {
-        1: docx.HeadingLevel.HEADING_1,
-        2: docx.HeadingLevel.HEADING_2,
-        3: docx.HeadingLevel.HEADING_3,
+  function runs(nodes: TipTapNode[] | undefined): InstanceType<typeof docx.TextRun>[] {
+    const out: InstanceType<typeof docx.TextRun>[] = []
+    for (const node of nodes ?? []) {
+      if (node.type === 'text') {
+        const has = (type: string) => node.marks?.some((m) => m.type === type)
+        const style = node.marks?.find((m) => m.type === 'textStyle')?.attrs
+        out.push(
+          new docx.TextRun({
+            text: node.text ?? '',
+            bold: has('bold'),
+            italics: has('italic'),
+            underline: has('underline') ? {} : undefined,
+            strike: has('strike'),
+            color: hex(style?.color),
+            font: firstFont(style?.fontFamily),
+          }),
+        )
+      } else if (node.type === 'citation') {
+        out.push(new docx.TextRun({ text: citationText(node, byKey, ctx.style, numbers).text }))
+      } else if (node.type === 'hardBreak') {
+        out.push(new docx.TextRun({ text: '', break: 1 }))
+      } else {
+        out.push(...runs(node.content))
       }
-
-      children.push(
-        new docx.Paragraph({
-          heading: headingMap[level] ?? docx.HeadingLevel.HEADING_1,
-          children: node.content?.flatMap(nodeToRuns) ?? [],
-        }),
-      )
-      continue
     }
+    return out
+  }
 
-    if (node.type === 'paragraph') {
+  const alignmentOf = (node: TipTapNode) => {
+    const value = node.attrs?.textAlign
+    return typeof value === 'string' ? alignments[value] : undefined
+  }
+
+  const children: InstanceType<typeof docx.Paragraph>[] = [
+    new docx.Paragraph({ heading: docx.HeadingLevel.TITLE, children: [new docx.TextRun({ text: title })] }),
+  ]
+
+  function listItems(list: TipTapNode, level: number) {
+    const ordered = list.type === 'orderedList'
+    ;(list.content ?? []).forEach((item, index) => {
+      for (const child of item.content ?? []) {
+        if (child.type === 'bulletList' || child.type === 'orderedList') {
+          listItems(child, level + 1)
+        } else {
+          const marker = ordered ? [new docx.TextRun({ text: `${index + 1}. ` })] : []
+          children.push(
+            new docx.Paragraph({
+              children: [...marker, ...runs(child.content)],
+              ...(ordered ? { indent: { left: 720 * (level + 1), hanging: 360 } } : { bullet: { level } }),
+            }),
+          )
+        }
+      }
+    })
+  }
+
+  function block(node: TipTapNode, quoted = false) {
+    if (node.type === 'heading') {
+      const level = Math.min(6, Math.max(1, Number(node.attrs?.level ?? 1) || 1))
+      children.push(new docx.Paragraph({ heading: headings[level - 1], alignment: alignmentOf(node), children: runs(node.content) }))
+    } else if (node.type === 'paragraph') {
       children.push(
         new docx.Paragraph({
-          children: node.content?.flatMap(nodeToRuns) ?? [],
+          alignment: alignmentOf(node),
+          ...(quoted ? { indent: { left: 720 } } : {}),
+          children: runs(node.content),
         }),
       )
+    } else if (node.type === 'bulletList' || node.type === 'orderedList') {
+      listItems(node, 0)
+    } else if (node.type === 'blockquote') {
+      for (const child of node.content ?? []) block(child, true)
+    } else if (node.type === 'codeBlock') {
+      children.push(new docx.Paragraph({ children: [new docx.TextRun({ text: docToPlainText({ type: 'doc', content: node.content ?? [] }), font: 'Courier New' })] }))
     }
   }
+
+  for (const node of doc.content) block(node)
 
   // Bibliography. Hanging indent matches APA/MLA reference-list layout.
-  if (references && references.entries.length > 0) {
-    children.push(
-      new docx.Paragraph({
-        heading: docx.HeadingLevel.HEADING_2,
-        children: [new docx.TextRun({ text: references.heading })],
-      }),
-    )
-    for (const entry of references.entries) {
-      children.push(
-        new docx.Paragraph({
-          indent: { left: 720, hanging: 720 },
-          children: [new docx.TextRun({ text: entry })],
-        }),
-      )
+  const refs = buildReferences(doc, ctx.sources, ctx.style)
+  if (refs.entries.length > 0) {
+    children.push(new docx.Paragraph({ heading: docx.HeadingLevel.HEADING_2, children: [new docx.TextRun({ text: refs.title })] }))
+    for (const entry of refs.entries) {
+      children.push(new docx.Paragraph({ indent: { left: 720, hanging: 720 }, children: [new docx.TextRun({ text: entry })] }))
     }
   }
 
-  const document = new docx.Document({
-    sections: [
-      {
-        children,
-      },
-    ],
-  })
-
-  return await docx.Packer.toBlob(document)
+  return await docx.Packer.toBlob(new docx.Document({ sections: [{ children }] }))
 }
 
 /* ---------------------------- */

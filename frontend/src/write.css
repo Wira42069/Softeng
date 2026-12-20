@@ -1,0 +1,595 @@
+/* Styles for the project / citation / AI-assistant features.
+   They reuse FlowDraft's own variables (--panel, --line, --accent, ...) so the new parts
+   look like the rest of the editor. Nothing here changes an existing rule. */
+
+/* ---- citation chips inside the editor ---- */
+.cite-chip {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0 1px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.92em;
+  line-height: 1.5;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.cite-chip:hover {
+  border-color: var(--accent);
+}
+
+.cite-chip.is-selected,
+.ProseMirror-selectednode .cite-chip {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(6, 112, 68, 0.22);
+}
+
+.cite-chip-missing {
+  border-style: dashed;
+  border-color: var(--danger);
+  background: #fbeceb;
+  color: var(--danger);
+}
+
+.citation-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  font-size: 13px;
+}
+
+.citation-inspector-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.citation-inspector-field {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.citation-inspector-field input {
+  min-height: 30px;
+  width: 190px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* ---- error boundary around panels ---- */
+.fd-error {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: #fbeceb;
+  color: var(--ink);
+}
+
+.fd-error p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* ---- project crumb + chapter rail ---- */
+.project-crumb {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.chapter-rail .section-title-row {
+  gap: 8px;
+}
+
+.chapter-rail .section-title-row h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter-rail .outline-add-button {
+  flex: none;
+  width: auto;
+  gap: 4px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.chapter-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chapter-row {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.chapter-row.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.chapter-row-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+}
+
+.chapter-open {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chapter-label {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chapter-title {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapter-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chapter-progress {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.chapter-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.chapter-rail-total {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chapter-form {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.chapter-form label {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chapter-form input,
+.chapter-form select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* ---- source drawer additions ---- */
+.mz-cite-key {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: Consolas, "SFMono-Regular", monospace;
+  font-size: 12px;
+}
+
+.mz-source.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(6, 112, 68, 0.2);
+}
+
+/* ---- export menu: grouped, scrolls on short screens ---- */
+.export-menu-scroll {
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+
+.export-group-label {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.export-group-label:first-child {
+  margin-top: 0;
+}
+
+/* ---- named checkpoints in version history ---- */
+.checkpoint-form {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.checkpoint-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.checkpoint-chip {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sentence-hint {
+  display: block;
+  margin: 4px 0 8px;
+}
+
+/* ---- AI assistant drawer ---- */
+.ai-panel {
+  z-index: 61;
+}
+
+.ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-action {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-action:hover {
+  border-color: var(--accent);
+}
+
+.ai-action.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ai-provider-line {
+  margin: 0;
+}
+
+.ai-sources ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-sources legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ai-sources label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.mz-drawer .ai-sources input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  min-height: 0;
+  height: 16px;
+  margin-top: 2px;
+  padding: 0;
+}
+
+.ai-sources {
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  font-size: 13px;
+}
+
+.ai-run-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-prompt,
+.ai-pre {
+  width: 100%;
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-strong);
+  color: var(--ink);
+  font-family: Consolas, "SFMono-Regular", monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ai-result {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.ai-card p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ai-claim-status {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--panel-strong);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ai-claim-supported .ai-claim-status {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ai-claim-unsupported .ai-claim-status,
+.ai-claim-contradicted .ai-claim-status {
+  background: #fbeceb;
+  color: var(--danger);
+}
+
+.ai-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e3c36b;
+  border-radius: 8px;
+  background: #fff7dd;
+  color: #5c4a10;
+  font-size: 13px;
+}
+
+/* ---- AI provider settings dialog ---- */
+.ai-settings {
+  width: min(520px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.ai-settings input:not([type='radio']),
+.ai-settings select {
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.ai-settings .modal-actions {
+  position: sticky;
+  bottom: -22px;
+  margin: 16px -22px -22px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.ai-provider-list {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.ai-provider {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ai-provider.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ai-provider.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ai-provider span {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+/* ---- new multi-chapter project dialog ---- */
+.new-project-dialog {
+  display: grid;
+  gap: 8px;
+}
+
+.new-project-dialog label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.new-project-dialog input,
+.new-project-dialog textarea,
+.new-project-dialog select {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.new-project-dialog .modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* index.css paints the first button of every .modal-actions green; here the primary one is marked explicitly. */
+.modal.new-project-dialog .modal-actions button,
+.modal.ai-settings .modal-actions button {
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--ink);
+}
+
+.modal.new-project-dialog .modal-actions button.mz-primary,
+.modal.ai-settings .modal-actions button.mz-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.modal.new-project-dialog .modal-actions button:disabled,
+.modal.ai-settings .modal-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---- projects home ---- */
+.projects-create-secondary {
+  margin-top: 8px;
+  background: var(--panel);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.projects-create-btn.projects-create-secondary:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.project-card-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (max-width: 720px) {
+  .citation-inspector-field input {
+    width: 100%;
+  }
+}

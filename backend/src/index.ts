@@ -14,6 +14,10 @@ import { FREE_DRAFT_LIMIT } from './lib/plans.js'
 import { billingRouter, stripeWebhook } from './routes/billing.js'
 import { citationsRouter } from './routes/citations.js'
 import { supportRouter } from './routes/support.js'
+import { projectsRouter } from './routes/projects.js'
+import { aiRouter } from './routes/ai.js'
+import { exportsRouter } from './routes/exports.js'
+import { draftSummarySelect, jsonEqual, parseDraftFields, toSummary } from './lib/draftFields.js'
 import { Groq } from 'groq-sdk'
 
 const app = express()
@@ -54,6 +58,8 @@ const corsOptions: cors.CorsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Cookie', 'X-Requested-With'],
+  // Lets the browser read the file name and the missing-citation list of an export download.
+  exposedHeaders: ['Content-Disposition', 'X-Missing-Citations'],
 }
 
 // 1. CORS MUST BE FIRST to answer OPTIONS preflight requests immediately
@@ -73,10 +79,14 @@ app.post('/api/billing/webhook', stripeWebhook)
 app.use(express.json())
 app.use(express.urlencoded({ extended: true }))
 
-// Plans & billing, feedback/admin, and citations (see routes/).
+// Plans & billing, feedback/admin, citations, multi-chapter projects, the writing assistant and
+// Markdown/LaTeX/BibTeX exports (see routes/).
 app.use('/api/billing', billingRouter)
 app.use('/api', supportRouter)
 app.use('/api', citationsRouter)
+app.use('/api', projectsRouter)
+app.use('/api', aiRouter)
+app.use('/api', exportsRouter)
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -164,26 +174,21 @@ app.patch('/api/me', async (req, res) => {
 })
 
 
-// ── Helpers for drafts ────────────────────────────────────────────────────
+// ── Version history ───────────────────────────────────────────────────────
 
-function extractText(nodes: any[] = []): string {
-  return nodes
-    .map(node =>
-      node.type === 'text'
-        ? node.text ?? ''
-        : extractText(node.content)
-    )
-    .join(' ')
-}
+// Autosave snapshots are capped at 50 per draft. Named checkpoints are the person's own markers, so
+// autosaves never push them out; they have their own, larger cap.
+const MAX_AUTO_VERSIONS = 50
+const MAX_LABELED_VERSIONS = 100
 
-function countWords(doc: any): number {
-  const text = extractText(doc?.content ?? [])
-
-  return text
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .length
+async function pruneVersions(draftId: string) {
+  for (const [labeled, cap] of [[false, MAX_AUTO_VERSIONS], [true, MAX_LABELED_VERSIONS]] as const) {
+    const where = { draftId, label: labeled ? { not: null } : null }
+    const count = await prisma.version.count({ where })
+    if (count <= cap) continue
+    const stale = await prisma.version.findMany({ where, orderBy: { createdAt: 'asc' }, take: count - cap, select: { id: true } })
+    await prisma.version.deleteMany({ where: { id: { in: stale.map((v) => v.id) } } })
+  }
 }
 
 // ── Drafts ─────────────────────────────────────────────────────────────────
@@ -193,26 +198,13 @@ app.get('/api/drafts', async (req, res) => {
     const user = await getSessionUser(req)
     if (!user) return res.status(401).json({ error: 'Unauthorized' })
 
+    // Standalone drafts and project chapters alike; chapters carry a projectId the client groups by.
     const drafts = await prisma.draft.findMany({
       where: { userId: user.id },
       orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true, title: true, updatedAt: true, createdAt: true,
-        topic: true, deadline: true, starred: true, content: true,
-      },
+      select: draftSummarySelect,
     })
-    res.json(
-      drafts.map(draft => ({
-        id: draft.id,
-        title: draft.title,
-        updatedAt: draft.updatedAt,
-        createdAt: draft.createdAt,
-        topic: draft.topic,
-        deadline: draft.deadline,
-        starred: draft.starred,
-        wordCount: countWords(draft.content),
-      }))
-    )
+    res.json(drafts.map(toSummary))
   } catch (error) {
     handleError(res, error)
   }
@@ -278,7 +270,6 @@ app.put('/api/drafts/:id/content', async (req, res) => {
     const { content, lastKnownUpdatedAt } = req.body
     const existingDraft = await prisma.draft.findFirst({
       where: { id: req.params.id, userId: user.id },
-      select: { id: true, updatedAt: true },
     })
 
     if (!existingDraft) return res.status(404).json({ error: 'Draft not found' })
@@ -293,6 +284,11 @@ app.put('/api/drafts/:id/content', async (req, res) => {
       })
     }
 
+    // Saving what is already saved changes nothing, so it adds no history entry.
+    if (content !== undefined && jsonEqual(existingDraft.content, content)) {
+      return res.json({ draft: existingDraft, version: null })
+    }
+
     const [draft, version] = await prisma.$transaction([
       prisma.draft.update({
         where: { id: existingDraft.id },
@@ -303,19 +299,7 @@ app.put('/api/drafts/:id/content', async (req, res) => {
       }),
     ])
 
-    // Prune history — keep only the 50 most recent versions
-    const versionCount = await prisma.version.count({ where: { draftId: existingDraft.id } })
-    if (versionCount > 50) {
-      const toDelete = await prisma.version.findMany({
-        where: { draftId: existingDraft.id },
-        orderBy: { createdAt: 'asc' },
-        take: versionCount - 50,
-        select: { id: true },
-      })
-      await prisma.version.deleteMany({
-        where: { id: { in: toDelete.map((v) => v.id) } },
-      })
-    }
+    await pruneVersions(existingDraft.id)
 
     res.json({ draft, version })
   } catch (error) {
@@ -337,9 +321,35 @@ app.get('/api/drafts/:id/versions', async (req, res) => {
     const versions = await prisma.version.findMany({
       where: { draftId: draft.id },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, createdAt: true },
+      select: { id: true, createdAt: true, label: true },
     })
     res.json(versions)
+  } catch (error) {
+    handleError(res, error)
+  }
+})
+
+// A named checkpoint: a snapshot of what is saved now, with a label the person chose.
+app.post('/api/drafts/:id/checkpoints', async (req, res) => {
+  try {
+    const user = await getSessionUser(req)
+    if (!user) return res.status(401).json({ error: 'Unauthorized' })
+
+    const label = typeof req.body?.label === 'string' ? req.body.label.trim().slice(0, 80) : ''
+    if (!label) return res.status(400).json({ error: 'Give the checkpoint a name.' })
+
+    const draft = await prisma.draft.findFirst({
+      where: { id: req.params.id, userId: user.id },
+      select: { id: true, content: true },
+    })
+    if (!draft) return res.status(404).json({ error: 'Draft not found' })
+
+    const version = await prisma.version.create({
+      data: { draftId: draft.id, content: draft.content as Prisma.InputJsonValue, label },
+      select: { id: true, createdAt: true, label: true },
+    })
+    await pruneVersions(draft.id)
+    res.status(201).json(version)
   } catch (error) {
     handleError(res, error)
   }
@@ -375,6 +385,7 @@ app.post('/api/drafts/:id/restore/:versionId', async (req, res) => {
         content: version.content as Prisma.InputJsonValue,
       },
     })
+    await pruneVersions(draftForUser.id)
 
     res.json(draft)
   } catch (error) {
@@ -434,10 +445,15 @@ app.patch('/api/drafts/:id', async (req, res) => {
     })
     if (!existingDraft) return res.status(404).json({ error: 'Draft not found' })
 
-    const title = String(req.body.title || 'Untitled Draft').trim() || 'Untitled Draft'
+    // A partial update: only the fields that are sent change. (Renaming sends just the title; the
+    // chapter panel sends label, word target, stage or citation style.)
+    const { data, error: invalid } = parseDraftFields(req.body)
+    if (invalid) return res.status(400).json({ error: invalid })
+    if (!Object.keys(data).length) return res.status(400).json({ error: 'Nothing to update.' })
+
     const draft = await prisma.draft.update({
       where: { id: existingDraft.id },
-      data: { title },
+      data,
     })
     res.json(draft)
   } catch (error) {

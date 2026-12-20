@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -14,6 +14,10 @@ interface SidebarProps {
   variations: string[]
   aiLocked: boolean // true on the Free plan: the AI button asks the user to upgrade
   sidebarWidth: number
+  /** The chapters of the open project, when the draft is a chapter of one. */
+  projectSlot?: ReactNode
+  /** What the headings of the open draft are called; "Chapters" unless the draft is inside a project. */
+  outlineTitle?: string
   onSidebarWidthChange: (width: number) => void
   onAddOutline: (level: number, afterBlockIndex?: number) => void
   onDeleteOutline: (blockIndex: number) => void
@@ -37,6 +41,8 @@ export default function Sidebar({
   variations,
   aiLocked,
   sidebarWidth,
+  projectSlot,
+  outlineTitle = 'Chapters',
   onSidebarWidthChange,
   onAddOutline,
   onDeleteOutline,
@@ -128,20 +134,23 @@ export default function Sidebar({
 
       {!collapsed && (
         mode === 'editing' ? (
-          <EditingAssistant
-            activeSentence={activeSentence}
-            activeParagraphId={activeParagraphId}
-            variations={variations}
-            aiLocked={aiLocked}
-            onUseVariation={onUseVariation}
-            onVariationChange={onVariationChange}
-            onAddVariation={onAddVariation}
-            onDeleteVariation={onDeleteVariation}
-            onGenerateSingleVariation={onGenerateSingleVariation}
-          />
+          <>
+            {projectSlot}
+            <EditingAssistant
+              activeSentence={activeSentence}
+              activeParagraphId={activeParagraphId}
+              variations={variations}
+              aiLocked={aiLocked}
+              onUseVariation={onUseVariation}
+              onVariationChange={onVariationChange}
+              onAddVariation={onAddVariation}
+              onDeleteVariation={onDeleteVariation}
+              onGenerateSingleVariation={onGenerateSingleVariation}
+            />
+          </>
         ) : (
           <>
-          
+            {projectSlot}
             <section className="sidebar-section sidebar-project-action">
               <button className="primary-action" type="button" onClick={onCreateDraft}>
                 <FilePlus2 size={16} />
@@ -149,6 +158,7 @@ export default function Sidebar({
               </button>
             </section>
             <OutlineManager
+              title={outlineTitle}
               outlineItems={outlineItems}
               onAddOutline={onAddOutline}
               onMoveOutline={onMoveOutline}
@@ -169,12 +179,14 @@ export default function Sidebar({
 }
 
 function OutlineManager({
+  title,
   outlineItems,
   onAddOutline,
   onMoveOutline,
   onRenameOutline,
   onDeleteOutline,
 }: {
+  title: string
   outlineItems: OutlineItem[]
   onAddOutline: (level: number, afterBlockIndex?: number) => void
   onMoveOutline: (fromBlockIndex: number, toBlockIndex: number) => void
@@ -211,7 +223,7 @@ function OutlineManager({
   return (
     <section className="sidebar-section outline-section">
       <div className="section-title-row">
-        <h3>Chapters</h3>
+        <h3>{title}</h3>
         <div className="outline-add-menu">
           <button
             className="outline-add-button"
@@ -234,7 +246,7 @@ function OutlineManager({
                   setAddMenuOpen(false)
                 }}
               >
-                Chapter
+                {title === 'Chapters' ? 'Chapter' : 'Section'}
               </button>
             </div>
           )}
