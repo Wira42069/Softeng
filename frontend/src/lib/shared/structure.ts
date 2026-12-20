@@ -234,6 +234,27 @@ export function applySectionSentences(doc: TipTapDoc, space: Pick<ParagraphWorks
   return updateParagraphSentences(doc, [...placed, ...emptied])
 }
 
+/**
+ * Puts text into a section that has no sentence yet: into the paragraph under its heading, which is
+ * made when the heading has none. Returns the document as it was if the section cannot be found.
+ */
+export function fillEmptySection(doc: TipTapDoc, sectionHeadingId: string, text: string): TipTapDoc {
+  const content = textToInline(text)
+  if (!content.length) return doc
+  const nodes = [...doc.content]
+  let at: number
+  if (sectionHeadingId === LEAD_ID) at = 0
+  else {
+    const h = Number(sectionHeadingId.replace(/^heading-/, ''))
+    if (!Number.isInteger(h) || nodes[h]?.type !== 'heading') return doc
+    at = h + 1
+  }
+  const next = nodes[at]
+  if (next && next.type === 'paragraph') nodes[at] = { ...next, content }
+  else nodes.splice(at, 0, { type: 'paragraph', content })
+  return { type: 'doc', content: nodes }
+}
+
 export function paragraphLength(words: number): { label: string; hint: string } {
   const s = lengthStatus(words)
   if (s === 'too-short') return { label: 'Short', hint: 'Under 10 words. Is the idea finished?' }

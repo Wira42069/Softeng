@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, BookMarked, ChevronDown, Download, History, Menu, MessageSquare, Settings2, Sparkles } from 'lucide-react'
+import { ArrowLeft, BookMarked, ChevronDown, Download, Eye, History, ListTree, Menu, MessageSquare, PenLine, Sparkles } from 'lucide-react'
 
 
 import AdSlot from '../components/AdSlot'
@@ -35,14 +35,11 @@ import {
   deleteOutlineBlock,
   docToHtml,
   extractOutline,
-  getParagraphWorkspaces,
   moveOutlineBlock,
   normalizeDoc,
   renameOutlineHeading,
-  updateParagraphSentences,
   emptyDoc,
   serializeDoc,
-  countCharacters,
   ensureParagraphWorkspaces,
   makeSentenceVariations,
 } from '../lib/document'
@@ -65,12 +62,40 @@ type PendingAction =
 
 type ExportFormat = 'docx' | 'pdf' | 'txt' | 'copy' | 'md-text' | 'md-pandoc' | 'md-wiki' | 'tex' | 'bib' | 'kit-tex' | 'kit-md'
 
+const SAVE_LABEL: Record<string, string> = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved', error: 'Save failed', conflict: 'Conflict' }
+
+const EXPORT_GROUPS: { label: string; items: [ExportFormat, string][] }[] = [
+  {
+    label: 'Document',
+    items: [
+      ['docx', 'Word (.docx)'],
+      ['pdf', 'PDF'],
+      ['txt', 'Plain text (.txt)'],
+      ['copy', 'Copy to clipboard'],
+    ],
+  },
+  {
+    label: 'Research and typesetting',
+    items: [
+      ['md-text', 'Markdown, citations as text'],
+      ['md-pandoc', 'Markdown for Pandoc [@key]'],
+      ['md-wiki', 'Markdown with [[key]] links'],
+      ['tex', 'LaTeX chapter (.tex)'],
+      ['bib', 'BibTeX references (.bib)'],
+    ],
+  },
+]
+
+const PROJECT_EXPORTS: [ExportFormat, string][] = [
+  ['kit-tex', 'LaTeX project (.zip)'],
+  ['kit-md', 'Markdown chapters (.zip)'],
+]
+
 export default function Dashboard() {
   const { draftId } = useParams<{ draftId: string }>()
   const navigate = useNavigate()
 
   const [activeSentence, setActiveSentence] = useState<SentenceItem | null>(null)
-  const [activeParagraphId, setActiveParagraphId] = useState<string | null>(null)
   const [content, setContent] = useState<TipTapDoc>(emptyDoc)
   const [draft, setDraft] = useState<DraftDetail | null>(null)
   const [mode, setMode] = useState<EditorMode>('production')
@@ -105,6 +130,7 @@ export default function Dashboard() {
   const [showSources, setShowSources] = useState(false)
   const [sourcesStatus, setSourcesStatus] = useState<'saved' | 'saving' | 'error'>('saved')
   const sourcesDirtyRef = useRef(false)
+  const exportRef = useRef<HTMLDivElement>(null)
 
   // Multi-chapter projects: set when the open draft is a chapter of one. Its sources and citation
   // style belong to the project and are shared by every chapter.
@@ -123,7 +149,6 @@ export default function Dashboard() {
   const titleDirty = draft !== null && title.trim() !== draft.title
   const isDirty = contentDirty || titleDirty
   const wordCount = countWords(content)
-  const characterCount = countCharacters(content)
   const outlineItems = extractOutline(content)
   const variations =
   activeSentence
@@ -152,7 +177,6 @@ export default function Dashboard() {
       setTitle('Untitled Draft')
       setUpdatedAt(null)
       setActiveSentence(null)
-      setActiveParagraphId(null)
       setSources([])
       setProject(null)
       sourcesDirtyRef.current = false
@@ -201,6 +225,22 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content])
 
+  useEffect(() => {
+    if (!exportMenuOpen) return
+    const onDown = (event: MouseEvent) => {
+      if (!exportRef.current?.contains(event.target as Node)) setExportMenuOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExportMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [exportMenuOpen])
+
   async function loadDrafts() {
     const res = await api.get<DraftSummary[]>('/api/drafts')
     if (!draftId && res.data[0]) {
@@ -222,7 +262,6 @@ export default function Dashboard() {
       // Sources saved before citations were structured get a cite key here; the list is saved again if any was assigned.
       const keyed = ensureCiteKeys(loadedProject ? loadedProject.sources : (res.data.sources ?? []))
       setActiveSentence(null)
-      setActiveParagraphId(null)
       setContent(nextContent)
       setDraft(res.data)
       setProject(loadedProject)
@@ -398,40 +437,12 @@ export default function Dashboard() {
   function handleContentChange(nextContent: TipTapDoc) {
     setContent(nextContent)
     setSaveStatus('unsaved')
-    // Clear active sentence if it might have been removed
-    if (activeSentence) {
-      const paragraphs = getParagraphWorkspaces(nextContent)
-      const stillExists = paragraphs.some(p => p.sentences.some(s => s.id === activeSentence.id))
-      if (!stillExists) {
-        setActiveSentence(null)
-        setActiveParagraphId(null)
-      }
-    }
   }
 
-  function handleSentenceSelect(
-    sentence: SentenceItem | null,
-  ) {
+  // Refine tells us which sentence is selected, and its text as it is typed.
+  function handleSentenceSelect(sentence: SentenceItem | null) {
     setActiveSentence(sentence)
-
-    if (!sentence) {
-      setActiveParagraphId(null)
-      return
-    }
-
-    const workspace =
-      getParagraphWorkspaces(content)
-        .find(p =>
-          p.sentences.some(
-            s => s.id === sentence.id,
-          ),
-        )
-
-    setActiveParagraphId(
-      workspace?.id ?? null,
-    )
   }
-
 
   function createDraft() {
     if (isDirty) {
@@ -571,71 +582,21 @@ export default function Dashboard() {
     }))
   }
   
-  function replaceCurrentSentence(
-    newText: string,
-  ) {
-    if (!activeSentence) {
-      return
-    }
-
-    const paragraphs =
-      getParagraphWorkspaces(content)
-
-    const workspace =
-      paragraphs.find(p =>
-        p.sentences.some(
-          s =>
-            s.id === activeSentence.id,
-        ),
-      )
-
-    if (!workspace) {
-      return
-    }
-
-    const updatedSentences =
-      workspace.sentences.map(
-        sentence =>
-          sentence.id ===
-          activeSentence.id
-            ? {
-                ...sentence,
-                text: newText,
-              }
-            : sentence,
-      )
-
-    const newDoc =
-      updateParagraphSentences(
-        content,
-        workspace.headingId,
-        updatedSentences,
-      )
-
-    handleContentChange(newDoc)
-
-    setActiveSentence({
-      ...activeSentence,
-      text: newText,
-    })
+  // The sentence editor owns the rows, so it takes the new text and writes it into the document.
+  function replaceCurrentSentence(newText: string) {
+    if (!activeSentence) return
+    window.dispatchEvent(new CustomEvent('flowdraft:replace-sentence', { detail: { id: activeSentence.id, text: newText } }))
   }
 
-  // function useVariation(paragraphId: string, sentenceId: string, newText: string) {
-  //   const paragraphs = getParagraphWorkspaces(content)
-  //   const targetParagraph = paragraphs.find(p => p.id === paragraphId)
-  //   if (!targetParagraph) return
+  // A section's Tighten / Check claims / Rephrase opens the Assistant on that action, with the text.
+  function askAssistant(action: AiAction, text: string) {
+    showPanel('assistant')
+    window.dispatchEvent(new CustomEvent('flowdraft:assistant-seed', { detail: { action, text } }))
+  }
 
-  //   const updatedSentences = targetParagraph.sentences.map(s =>
-  //     s.id === sentenceId ? { ...s, text: newText } : s
-  //   )
-
-  //   const newDoc = updateParagraphSentences(content, targetParagraph.headingId, updatedSentences)
-  //   handleContentChange(newDoc)
-  //   // Update active sentence reference
-  //   if (activeSentence && activeSentence.id === sentenceId) {
-  //     setActiveSentence({ ...activeSentence, text: newText })
-  //   }
-  // }
+  function gotoHeading(blockIndex: number) {
+    window.dispatchEvent(new CustomEvent('flowdraft:goto-heading', { detail: { blockIndex } }))
+  }
 
   function updateVariation(index: number, text: string) {
     if (!activeSentence) return
@@ -675,6 +636,7 @@ export default function Dashboard() {
 
   async function requestStageChange(nextStage: WorkflowStage) {
     setWorkflowStage(nextStage)
+    setActiveSentence(null)
     if (nextStage === 'editing') setMode('editing')
     else if (nextStage === 'draft') setMode('production')
     else if (nextStage === 'export') setMode('preview')
@@ -795,138 +757,174 @@ export default function Dashboard() {
     setShowOnboarding(false)
   }
 
-  return (
-    <div className={`app-shell${focusMode ? ' is-focus-mode' : ''}`}>
-      <div className={`sidebar-wrapper ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
-        <Sidebar
-          activeSentence={activeSentence}
-          activeParagraphId={activeParagraphId}
-          collapsed={sidebarCollapsed}
-          mode={mode}
-          outlineItems={outlineItems}
-          variations={variations}
-          aiLocked={aiLocked}
-          sidebarWidth={sidebarWidth}
-          outlineTitle={project ? 'Sections' : 'Chapters'}
-          projectSlot={
-            project && draft ? (
-              <ChapterRail
-                project={project}
-                activeId={draft.id}
-                liveWords={wordCount}
-                busy={projectBusy}
-                onSelect={(id) => void selectChapter(id)}
-                onReorder={(ids) => void reorderChapters(ids)}
-                onAdd={() => void addChapter()}
-                onUpdate={updateChapter}
-              />
-            ) : undefined
-          }
-          onSidebarWidthChange={setSidebarWidth}
-          onAddOutline={addOutline}
-          onCollapseChange={setSidebarCollapsed}
-          onCreateDraft={createDraft}
-          onMoveOutline={moveOutline}
-          onRenameOutline={renameOutline}
-          onDeleteOutline={deleteOutline}
-          onUseVariation={replaceCurrentSentence}
-          onVariationChange={updateVariation}
-          onAddVariation={addVariation}
-          onDeleteVariation={deleteVariation}
-          onGenerateSingleVariation={generateSingleVariation}
-        />
-      </div>
+  const dockOpen = Boolean(draft) && (showSources || showAssistant || showVersions)
+  const targetWords = draft?.targetWords ?? null
+  const progress = targetWords ? Math.min(100, Math.round((wordCount / targetWords) * 100)) : null
+  const chapterIndex = project && draft ? project.drafts.findIndex((d) => d.id === draft.id) : -1
+  const modes: { stage: WorkflowStage; label: string; icon: ReactNode }[] = [
+    { stage: 'draft', label: 'Write', icon: <PenLine size={14} /> },
+    { stage: 'editing', label: 'Refine', icon: <ListTree size={14} /> },
+    { stage: 'export', label: 'Preview', icon: <Eye size={14} /> },
+  ]
 
-      <main className="main-workspace">
-        <header className="topbar">
-          <div className="title-stack">
-            {sidebarCollapsed && (
-              <button
-                className="icon-button sidebar-toggle"
-                type="button"
-                aria-label="Open sidebar"
-                title="Open sidebar"
-                onClick={() => setSidebarCollapsed(false)}
-              >
-                <Menu size={17} />
-              </button>
-            )}
-            <button
-              className="project-back-button"
-              type="button"
-              aria-label="Back to projects"
-              title="Back to projects list"
-              onClick={() => navigate('/projects')}
-            >
-              <ArrowLeft size={17} />
-            </button>
-            {project && (
-              <span className="project-crumb" title={project.title}>
-                {project.title}
-                <span aria-hidden="true"> / </span>
-              </span>
-            )}
-            <input
-              className="title-input"
-              aria-label={project ? 'Chapter title' : 'Draft title'}
-              disabled={!draft}
-              value={title}
-              onBlur={renameDraft}
-              onChange={(event) => {
-                setTitle(event.target.value)
-                setSaveStatus('unsaved')
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur()
-              }}
+  return (
+    <div data-writing-room className={`w-shell${focusMode ? ' is-focus' : ''}`}>
+      <Sidebar
+        activeSentence={activeSentence}
+        collapsed={sidebarCollapsed}
+        mode={mode}
+        outlineItems={outlineItems}
+        variations={variations}
+        aiLocked={aiLocked}
+        sidebarWidth={sidebarWidth}
+        outlineTitle={project ? 'Sections' : 'Chapters'}
+        projectSlot={
+          project && draft ? (
+            <ChapterRail
+              project={project}
+              activeId={draft.id}
+              liveWords={wordCount}
+              busy={projectBusy}
+              onSelect={(id) => void selectChapter(id)}
+              onReorder={(ids) => void reorderChapters(ids)}
+              onAdd={() => void addChapter()}
+              onUpdate={updateChapter}
             />
+          ) : undefined
+        }
+        onSidebarWidthChange={setSidebarWidth}
+        onAddOutline={addOutline}
+        onCollapseChange={setSidebarCollapsed}
+        onCreateDraft={createDraft}
+        onMoveOutline={moveOutline}
+        onRenameOutline={renameOutline}
+        onDeleteOutline={deleteOutline}
+        onGotoHeading={gotoHeading}
+        onUseVariation={replaceCurrentSentence}
+        onVariationChange={updateVariation}
+        onAddVariation={addVariation}
+        onDeleteVariation={deleteVariation}
+        onGenerateSingleVariation={generateSingleVariation}
+      />
+
+      <main className="w-main">
+        <header className="w-toolbar">
+          {sidebarCollapsed && (
+            <button className="w-icon" type="button" aria-label="Open sidebar" title="Open sidebar" onClick={() => setSidebarCollapsed(false)}>
+              <Menu size={16} />
+            </button>
+          )}
+          <button className="w-icon" type="button" aria-label="Back to projects" title="Back to projects" onClick={() => navigate('/projects')}>
+            <ArrowLeft size={16} />
+          </button>
+
+          <div className="w-modes" role="tablist" aria-label="Editor modes">
+            {modes.map((m) => (
+              <button
+                key={m.stage}
+                className={`w-mode${workflowStage === m.stage ? ' is-active' : ''}`}
+                type="button"
+                role="tab"
+                aria-selected={workflowStage === m.stage}
+                onClick={() => void requestStageChange(m.stage)}
+              >
+                {m.icon}
+                {m.label}
+              </button>
+            ))}
           </div>
 
-          <div className="topbar-actions">
-            {(saveStatus === 'conflict' || localStorage.getItem('pref-show-autosave') !== 'false') && (
-              <span className={`save-pill status-${saveStatus}`}>
-                {saveStatus === 'conflict' ? 'Conflict detected' : saveStatus}
+          <div className="w-status">
+            <span className="w-words">
+              {wordCount.toLocaleString('en-US')}
+              {targetWords ? ` / ${targetWords.toLocaleString('en-US')}` : ''} words
+            </span>
+            {progress !== null && (
+              <span className="w-bar" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progress towards the word target">
+                <span style={{ width: `${progress}%` }} />
               </span>
             )}
+            {(saveStatus === 'conflict' || localStorage.getItem('pref-show-autosave') !== 'false') && (
+              <span className={`w-save status-${saveStatus}`} role="status">
+                <i className="w-dot" aria-hidden="true" />
+                {SAVE_LABEL[saveStatus] ?? saveStatus}
+              </span>
+            )}
+          </div>
 
+          <div className="w-actions">
             {me && (
-              <span className={`mz-plan ${me.plan === 'pro' ? 'mz-plan-pro' : ''}`}>
+              <span className={`w-plan${me.plan === 'pro' ? ' is-pro' : ''}`}>
                 {me.plan === 'pro' ? 'Pro' : 'Free'}
                 {me.plan !== 'pro' && (
-                  <button
-                    type="button"
-                    onClick={() => setUpgradeReason('Upgrade for AI sentence variations, unlimited drafts and no ads.')}
-                  >
+                  <button type="button" onClick={() => setUpgradeReason('Upgrade for the hosted AI model, unlimited drafts and no ads.')}>
                     Upgrade
                   </button>
                 )}
               </span>
             )}
 
-            <button
-              className={`icon-button${showAssistant ? ' is-active' : ''}`}
-              type="button"
-              aria-label="Writing assistant"
-              aria-pressed={showAssistant}
-              title="Writing assistant"
-              disabled={!draft}
-              onClick={() => showPanel(showAssistant ? null : 'assistant')}
-            >
-              <Sparkles size={17} />
-            </button>
+            <div className="w-menu-wrap" ref={exportRef}>
+              <button
+                className="w-btn w-btn-sm"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                disabled={!draft}
+                onClick={() => setExportMenuOpen((open) => !open)}
+              >
+                Export <ChevronDown size={13} />
+              </button>
+              {exportMenuOpen && (
+                <div className="w-menu" role="menu">
+                  {EXPORT_GROUPS.map((group) => (
+                    <div key={group.label} className="w-menu-group">
+                      <p className="w-menu-label">{group.label}</p>
+                      {group.items.map(([format, label]) => (
+                        <button
+                          key={format}
+                          type="button"
+                          role="menuitem"
+                          className="w-menu-item"
+                          onClick={() => {
+                            void exportDraft(format)
+                            setExportMenuOpen(false)
+                          }}
+                        >
+                          {format !== 'copy' && <Download size={13} />}
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                  {project && (
+                    <div className="w-menu-group">
+                      <p className="w-menu-label">Whole project</p>
+                      {PROJECT_EXPORTS.map(([format, label]) => (
+                        <button
+                          key={format}
+                          type="button"
+                          role="menuitem"
+                          className="w-menu-item"
+                          onClick={() => {
+                            void exportDraft(format)
+                            setExportMenuOpen(false)
+                          }}
+                        >
+                          <Download size={13} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <span className="w-divider" aria-hidden="true" />
 
             <button
-              className="icon-button"
-              type="button"
-              aria-label="AI settings"
-              title="Choose the AI model"
-              onClick={() => setShowAiSettings(true)}
-            >
-              <Settings2 size={17} />
-            </button>
-
-            <button
-              className={`icon-button${showSources ? ' is-active' : ''}`}
+              className={`w-icon${showSources ? ' is-active' : ''}`}
               type="button"
               aria-label="Sources and citations"
               aria-pressed={showSources}
@@ -934,184 +932,152 @@ export default function Dashboard() {
               disabled={!draft}
               onClick={() => showPanel(showSources ? null : 'sources')}
             >
-              <BookMarked size={17} />
+              <BookMarked size={16} />
             </button>
-
             <button
-              className="icon-button"
+              className={`w-icon${showAssistant ? ' is-active' : ''}`}
               type="button"
-              aria-label="Send feedback"
-              title="Send feedback"
-              onClick={() => setShowFeedback(true)}
+              aria-label="Writing assistant"
+              aria-pressed={showAssistant}
+              title="Writing assistant"
+              disabled={!draft}
+              onClick={() => showPanel(showAssistant ? null : 'assistant')}
             >
-              <MessageSquare size={17} />
+              <Sparkles size={16} />
             </button>
-
             <button
-              className="icon-button"
+              className={`w-icon${showVersions ? ' is-active' : ''}`}
               type="button"
               aria-label="Version history"
-              title="Version History"
+              aria-pressed={showVersions}
+              title="Version history"
               disabled={!draft}
               onClick={() => showPanel(showVersions ? null : 'versions')}
             >
-              <History size={17} />
+              <History size={16} />
             </button>
-
-            <div className="export-dropdown-container" style={{ position: 'relative' }}>
-              <button
-                className="soft-button export-toggle-btn"
-                type="button"
-                aria-label="Export options"
-                title="Export options"
-                disabled={!draft}
-                onClick={() => setExportMenuOpen(!exportMenuOpen)}
-              >
-                <span>Export</span>
-                <ChevronDown size={14} />
-              </button>
-              {exportMenuOpen && (
-                <div className="canva-export-card">
-                  <div className="canva-export-header">
-                    <h4>Share & Export</h4>
-                  </div>
-                  <div className="canva-export-body export-menu-scroll">
-                    {([
-                      ['docx', 'Download DOCX', true],
-                      ['pdf', 'Download PDF', false],
-                      ['txt', 'Plain text (.txt)', false],
-                      ['copy', 'Copy to Clipboard', false],
-                    ] as const).map(([format, label, primary]) => (
-                      <button
-                        key={format}
-                        className={`canva-export-btn ${primary ? 'primary-action' : 'soft-button'}`}
-                        type="button"
-                        onClick={() => {
-                          void exportDraft(format)
-                          setExportMenuOpen(false)
-                        }}
-                      >
-                        {format !== 'copy' && <Download size={16} />} {label}
-                      </button>
-                    ))}
-
-                    <p className="export-group-label">For research and typesetting</p>
-                    {([
-                      ['md-text', 'Markdown, citations as text (.md)'],
-                      ['md-pandoc', 'Markdown for Pandoc [@key] (.md)'],
-                      ['md-wiki', 'Markdown with [[key]] links (.md)'],
-                      ['tex', 'LaTeX chapter (.tex)'],
-                      ['bib', 'BibTeX references (.bib)'],
-                    ] as const).map(([format, label]) => (
-                      <button
-                        key={format}
-                        className="canva-export-btn soft-button"
-                        type="button"
-                        onClick={() => {
-                          void exportDraft(format)
-                          setExportMenuOpen(false)
-                        }}
-                      >
-                        <Download size={16} /> {label}
-                      </button>
-                    ))}
-
-                    {project && (
-                      <>
-                        <p className="export-group-label">Whole project: {project.title}</p>
-                        <button
-                          className="canva-export-btn soft-button"
-                          type="button"
-                          onClick={() => {
-                            void exportDraft('kit-tex')
-                            setExportMenuOpen(false)
-                          }}
-                        >
-                          <Download size={16} /> LaTeX project (.zip)
-                        </button>
-                        <button
-                          className="canva-export-btn soft-button"
-                          type="button"
-                          onClick={() => {
-                            void exportDraft('kit-md')
-                            setExportMenuOpen(false)
-                          }}
-                        >
-                          <Download size={16} /> Markdown chapters (.zip)
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <button className="w-icon" type="button" aria-label="Send feedback" title="Send feedback" onClick={() => setShowFeedback(true)}>
+              <MessageSquare size={16} />
+            </button>
           </div>
         </header>
 
-        <div className="workspace-mode-row">
-          <div className="segmented-control" role="tablist" aria-label="Editor modes">
-            <button
-              className={`segmented-tab ${workflowStage === 'draft' ? 'is-active' : ''}`}
-              type="button"
-              role="tab"
-              aria-selected={workflowStage === 'draft'}
-              onClick={() => void requestStageChange('draft')}
-            >
-              Write
-            </button>
-            <button
-              className={`segmented-tab ${workflowStage === 'editing' ? 'is-active' : ''}`}
-              type="button"
-              role="tab"
-              aria-selected={workflowStage === 'editing'}
-              onClick={() => void requestStageChange('editing')}
-            >
-              Refine
-            </button>
-            <button
-              className={`segmented-tab ${workflowStage === 'export' ? 'is-active' : ''}`}
-              type="button"
-              role="tab"
-              aria-selected={workflowStage === 'export'}
-              onClick={() => void requestStageChange('export')}
-            >
-              Preview
-            </button>
-          </div>
+        <div className="w-titlebar">
+          {project && (
+            <span className="w-crumb" title={project.title}>
+              {project.title}
+            </span>
+          )}
+          {project && chapterIndex >= 0 && <span className="w-chlabel">{draft?.chapterLabel?.trim() || `Ch. ${chapterIndex + 1}`}</span>}
+          <input
+            className="w-title"
+            aria-label={project ? 'Chapter title' : 'Draft title'}
+            disabled={!draft}
+            value={title}
+            placeholder="Untitled draft"
+            onBlur={renameDraft}
+            onChange={(event) => {
+              setTitle(event.target.value)
+              setSaveStatus('unsaved')
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+          />
         </div>
 
         {notice && (
-          <div className="mz-banner" role="status">
+          <div className="w-notice" role="status">
             {notice}{' '}
             <button type="button" onClick={() => setNotice('')}>Dismiss</button>
           </div>
         )}
 
-        {selectedDraftId ? (
-          <ErrorBoundary label="The editor" resetKey={selectedDraftId}>
-            <EditorPanel
-              activeSentenceId={activeSentence?.id ?? null}
-              content={content}
-              focusMode={focusMode}
-              mode={mode}
-              sources={sources}
-              citationStyle={citationStyle}
-              onContentChange={handleContentChange}
-              onSentenceSelect={handleSentenceSelect}
-              onFocusModeToggle={() => setFocusMode((f) => !f)}
-              onOpenSource={openSource}
-            />
-          </ErrorBoundary>
-        ) : (
-          <section className="workspace-panel empty-state">
-            <Download size={26} />
-            <h1>Create or select a draft.</h1>
-          </section>
-        )}
+        <div className="w-body">
+          <div className="w-canvas">
+            {selectedDraftId ? (
+              <ErrorBoundary label="The editor" resetKey={selectedDraftId}>
+                <EditorPanel
+                  activeSentenceId={activeSentence?.id ?? null}
+                  content={content}
+                  focusMode={focusMode}
+                  mode={mode}
+                  sources={sources}
+                  citationStyle={citationStyle}
+                  onContentChange={handleContentChange}
+                  onSentenceSelect={handleSentenceSelect}
+                  onFocusModeToggle={() => setFocusMode((f) => !f)}
+                  onOpenSource={openSource}
+                  onAsk={askAssistant}
+                />
+              </ErrorBoundary>
+            ) : (
+              <div className="w-desk">
+                <section className="w-empty">Create or select a draft.</section>
+              </div>
+            )}
+          </div>
 
-        <div className="workspace-meta">
-          <span>{wordCount} words</span>
-          <span>{characterCount} characters</span>
+          {draft && (
+            <aside className="w-dock" aria-label="Side panel" hidden={!dockOpen}>
+              {showSources && (
+                <ErrorBoundary label="The sources panel" resetKey={draft.id}>
+                  <SourcesPanel
+                    sources={sources}
+                    style={citationStyle}
+                    canInsert={mode === 'production'}
+                    saveStatus={sourcesStatus}
+                    scope={project ? 'project' : 'draft'}
+                    citedCounts={citationCounts(content)}
+                    focusKey={focusSourceKey}
+                    onChange={handleSourcesChange}
+                    onStyleChange={handleCitationStyleChange}
+                    onInsert={insertCitation}
+                    onCite={citeSource}
+                    onClose={() => setShowSources(false)}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {/* Kept mounted while closed, so a prompt and its result are still there when it is opened again. */}
+              <div className="w-dock-pane" hidden={!showAssistant}>
+                <ErrorBoundary label="The assistant" resetKey={draft.id}>
+                  <AiPanel
+                    settings={aiSettings}
+                    isPro={isPro}
+                    sources={sources}
+                    title={title}
+                    topic={draft.topic}
+                    seedText={mode === 'editing' ? (activeSentence?.text ?? '') : ''}
+                    canInsert={mode === 'production'}
+                    onApply={applyAiText}
+                    onOpenSettings={() => setShowAiSettings(true)}
+                    onUpgrade={setUpgradeReason}
+                    onClose={() => setShowAssistant(false)}
+                  />
+                </ErrorBoundary>
+              </div>
+
+              {showVersions && (
+                <VersionsPanel
+                  draftId={draft.id}
+                  onBeforeCheckpoint={async () => {
+                    if (!(await flushPending())) throw new Error('Could not save before the checkpoint.')
+                  }}
+                  onClose={() => setShowVersions(false)}
+                  onRestore={(restoredDraft) => {
+                    const nextContent = normalizeDoc(restoredDraft.content)
+                    setDraft(restoredDraft)
+                    setContent(nextContent)
+                    setSavedContentKey(serializeDoc(nextContent))
+                    setUpdatedAt(restoredDraft.updatedAt)
+                    setSaveStatus('saved')
+                    setActiveSentence(null)
+                  }}
+                />
+              )}
+            </aside>
+          )}
         </div>
 
         <AdSlot plan={me?.plan} variant="compact" />
@@ -1122,43 +1088,6 @@ export default function Dashboard() {
       )}
 
       {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
-
-      {showSources && draft && (
-        <ErrorBoundary label="The sources panel" resetKey={draft.id}>
-          <SourcesPanel
-            sources={sources}
-            style={citationStyle}
-            canInsert={mode === 'production'}
-            saveStatus={sourcesStatus}
-            scope={project ? 'project' : 'draft'}
-            citedCounts={citationCounts(content)}
-            focusKey={focusSourceKey}
-            onChange={handleSourcesChange}
-            onStyleChange={handleCitationStyleChange}
-            onInsert={insertCitation}
-            onCite={citeSource}
-            onClose={() => setShowSources(false)}
-          />
-        </ErrorBoundary>
-      )}
-
-      {showAssistant && draft && (
-        <ErrorBoundary label="The assistant" resetKey={draft.id}>
-          <AiPanel
-            settings={aiSettings}
-            isPro={isPro}
-            sources={sources}
-            title={title}
-            topic={draft.topic}
-            seedText={mode === 'editing' ? (activeSentence?.text ?? '') : ''}
-            canInsert={mode === 'production'}
-            onApply={applyAiText}
-            onOpenSettings={() => setShowAiSettings(true)}
-            onUpgrade={setUpgradeReason}
-            onClose={() => setShowAssistant(false)}
-          />
-        </ErrorBoundary>
-      )}
 
       {showAiSettings && <AiProviderSettings settings={aiSettings} isPro={isPro} onClose={() => setShowAiSettings(false)} />}
 
@@ -1192,32 +1121,12 @@ export default function Dashboard() {
         <div className="modal-backdrop" role="presentation">
           <section className="modal onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
             <h2 id="onboarding-title">Welcome to FlowDraft</h2>
-            <p>Draft fast in Production, tighten sentences in Editing, and review the final shape in Preview.</p>
+            <p>Draft in Write, tighten sentence by sentence in Refine, and review the final shape in Preview.</p>
             <div className="modal-actions">
               <button type="button" onClick={closeOnboarding}>Start writing</button>
             </div>
           </section>
         </div>
-      )}
-
-      {showVersions && draft && (
-        <VersionsPanel
-          draftId={draft.id}
-          onBeforeCheckpoint={async () => {
-            if (!(await flushPending())) throw new Error('Could not save before the checkpoint.')
-          }}
-          onClose={() => setShowVersions(false)}
-          onRestore={(restoredDraft) => {
-            const nextContent = normalizeDoc(restoredDraft.content)
-            setDraft(restoredDraft)
-            setContent(nextContent)
-            setSavedContentKey(serializeDoc(nextContent))
-            setUpdatedAt(restoredDraft.updatedAt)
-            setSaveStatus('saved')
-            setActiveSentence(null)
-            setActiveParagraphId(null)
-          }}
-        />
       )}
     </div>
   )

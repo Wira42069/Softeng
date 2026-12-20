@@ -1,13 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronDown, ChevronLeft, FilePlus2, GripVertical, Lock, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ChevronLeft, FilePlus2, GripVertical, Lock, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { EditorMode, OutlineItem, SentenceItem } from '../types'
+
+type SideTab = 'variations' | 'chapters' | 'sections'
 
 interface SidebarProps {
   activeSentence: SentenceItem | null
-  activeParagraphId: string | null       
   collapsed: boolean
   mode: EditorMode
   outlineItems: OutlineItem[]
@@ -16,7 +17,7 @@ interface SidebarProps {
   sidebarWidth: number
   /** The chapters of the open project, when the draft is a chapter of one. */
   projectSlot?: ReactNode
-  /** What the headings of the open draft are called; "Chapters" unless the draft is inside a project. */
+  /** What the headings of the open draft are called. */
   outlineTitle?: string
   onSidebarWidthChange: (width: number) => void
   onAddOutline: (level: number, afterBlockIndex?: number) => void
@@ -25,321 +26,265 @@ interface SidebarProps {
   onCreateDraft: () => void
   onMoveOutline: (fromBlockIndex: number, toBlockIndex: number) => void
   onRenameOutline: (blockIndex: number, title: string) => void
-  onUseVariation: (newText: string) => void   
+  onGotoHeading: (blockIndex: number) => void
+  onUseVariation: (newText: string) => void
   onVariationChange: (index: number, text: string) => void
   onAddVariation: () => void
   onDeleteVariation: (index: number) => void
   onGenerateSingleVariation: () => void
 }
 
-export default function Sidebar({
-  activeSentence,
-  activeParagraphId,
-  collapsed,
-  mode,
-  outlineItems,
-  variations,
-  aiLocked,
-  sidebarWidth,
-  projectSlot,
-  outlineTitle = 'Chapters',
-  onSidebarWidthChange,
-  onAddOutline,
-  onDeleteOutline,
-  onCollapseChange,
-  onCreateDraft,
-  onGenerateSingleVariation,
-  onMoveOutline,
-  onRenameOutline,
-  onUseVariation,
-  onVariationChange,
-  onAddVariation,
-  onDeleteVariation,
-}: SidebarProps) {
+// One sidebar, one body at a time: Chapters, Sections and (in Refine) Variations are tabs, so they
+// never compete for the same column.
+export default function Sidebar(props: SidebarProps) {
+  const {
+    activeSentence,
+    collapsed,
+    mode,
+    outlineItems,
+    variations,
+    aiLocked,
+    sidebarWidth,
+    projectSlot,
+    outlineTitle = 'Sections',
+    onSidebarWidthChange,
+    onCollapseChange,
+    onCreateDraft,
+  } = props
 
-  function startResize(
-    event: React.MouseEvent<HTMLDivElement>
-  ) {
+  const tabs: { id: SideTab; label: string; count?: number }[] = []
+  if (mode === 'editing') tabs.push({ id: 'variations', label: 'Variations', count: variations.length || undefined })
+  if (projectSlot) tabs.push({ id: 'chapters', label: 'Chapters' })
+  tabs.push({ id: 'sections', label: outlineTitle, count: outlineItems.length || undefined })
+
+  // null until the writer picks a tab, so the default follows the chapters arriving after first paint.
+  const [tab, setTab] = useState<SideTab | null>(null)
+  const sentenceId = activeSentence?.id ?? null
+  const [seen, setSeen] = useState({ mode, sentenceId })
+  // Entering Refine, or picking a sentence there, brings up Variations; leaving Refine drops it.
+  if (seen.mode !== mode || seen.sentenceId !== sentenceId) {
+    setSeen({ mode, sentenceId })
+    if (mode === 'editing' && (seen.mode !== 'editing' || (sentenceId && seen.sentenceId !== sentenceId))) setTab('variations')
+    else if (mode !== 'editing' && seen.mode === 'editing') setTab(null)
+  }
+  const current = tab && tabs.some((t) => t.id === tab) ? tab : tabs[0].id
+
+  function startResize(event: React.MouseEvent<HTMLDivElement>) {
     event.preventDefault()
-
     const startX = event.clientX
     const startWidth = sidebarWidth
-
-    function onMouseMove(
-      moveEvent: MouseEvent
-    ) {
-      const nextWidth =
-        startWidth +
-        (moveEvent.clientX - startX)
-
-      onSidebarWidthChange(
-        Math.max(
-          240,
-          Math.min(nextWidth, 700)
-        )
-      )
+    const onMove = (move: MouseEvent) => onSidebarWidthChange(Math.max(240, Math.min(startWidth + (move.clientX - startX), 520)))
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
     }
-
-    function onMouseUp() {
-      document.removeEventListener(
-        'mousemove',
-        onMouseMove
-      )
-
-      document.removeEventListener(
-        'mouseup',
-        onMouseUp
-      )
-    }
-
-    document.addEventListener(
-      'mousemove',
-      onMouseMove
-    )
-
-    document.addEventListener(
-      'mouseup',
-      onMouseUp
-    )
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
   }
+
   return (
-    <aside
-      className={`sidebar ${
-        collapsed ? 'is-collapsed' : ''
-      }`}
-      style={
-        collapsed
-          ? undefined
-          : {
-              width: `${sidebarWidth}px`,
-              minWidth: `${sidebarWidth}px`,
-            }
-      }
-    >
-      <header className="sidebar-header">
-        <div className="sidebar-brand">
-          <span className="sidebar-logo">📝</span>
-          {!collapsed && <span>FlowDraft</span>}
-        </div>
-        <button
-          className="icon-button"
-          type="button"
-          aria-label="Collapse sidebar"
-          title="Collapse sidebar"
-          onClick={() => onCollapseChange(true)}
-        >
+    <aside className={`w-side${collapsed ? ' is-collapsed' : ''}`} style={collapsed ? undefined : { width: sidebarWidth, minWidth: sidebarWidth }}>
+      <header className="w-side-head">
+        <span className="w-brand">FlowDraft</span>
+        <button className="w-icon" type="button" aria-label="New draft" title="New draft" onClick={onCreateDraft}>
+          <FilePlus2 size={16} />
+        </button>
+        <button className="w-icon" type="button" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => onCollapseChange(true)}>
           <ChevronLeft size={16} />
         </button>
       </header>
 
-      {!collapsed && (
-        mode === 'editing' ? (
-          <>
-            {projectSlot}
-            <EditingAssistant
-              activeSentence={activeSentence}
-              activeParagraphId={activeParagraphId}
-              variations={variations}
-              aiLocked={aiLocked}
-              onUseVariation={onUseVariation}
-              onVariationChange={onVariationChange}
-              onAddVariation={onAddVariation}
-              onDeleteVariation={onDeleteVariation}
-              onGenerateSingleVariation={onGenerateSingleVariation}
-            />
-          </>
-        ) : (
-          <>
-            {projectSlot}
-            <section className="sidebar-section sidebar-project-action">
-              <button className="primary-action" type="button" onClick={onCreateDraft}>
-                <FilePlus2 size={16} />
-                New Draft
-              </button>
-            </section>
-            <OutlineManager
-              title={outlineTitle}
-              outlineItems={outlineItems}
-              onAddOutline={onAddOutline}
-              onMoveOutline={onMoveOutline}
-              onRenameOutline={onRenameOutline}
-              onDeleteOutline={onDeleteOutline}
-            />
-          </>
-        )
+      {tabs.length > 1 ? (
+        <div className="w-side-tabs" role="tablist" aria-label="Sidebar">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={current === t.id}
+              className={`w-side-tab${current === t.id ? ' is-active' : ''}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+              {t.count !== undefined && <span className="w-side-count">{t.count}</span>}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="w-side-title">{tabs[0].label}</div>
       )}
-      {!collapsed && (
-        <div
-          className="sidebar-resizer"
-          onMouseDown={startResize}
-        />
-      )}
+
+      <div className="w-side-body" role="tabpanel">
+        {current === 'variations' && (
+          <VariationsTab
+            activeSentence={activeSentence}
+            variations={variations}
+            aiLocked={aiLocked}
+            onUseVariation={props.onUseVariation}
+            onVariationChange={props.onVariationChange}
+            onAddVariation={props.onAddVariation}
+            onDeleteVariation={props.onDeleteVariation}
+            onGenerateSingleVariation={props.onGenerateSingleVariation}
+          />
+        )}
+        {current === 'chapters' && projectSlot}
+        {current === 'sections' && (
+          <SectionsTab
+            title={outlineTitle}
+            items={outlineItems}
+            onAdd={props.onAddOutline}
+            onMove={props.onMoveOutline}
+            onRename={props.onRenameOutline}
+            onDelete={props.onDeleteOutline}
+            onGoto={props.onGotoHeading}
+          />
+        )}
+      </div>
+
+      {!collapsed && <div className="w-side-resizer" onMouseDown={startResize} />}
     </aside>
   )
 }
 
-function OutlineManager({
+/* ------------------------------------------------------------------ */
+/* Sections                                                            */
+/* ------------------------------------------------------------------ */
+
+function SectionsTab({
   title,
-  outlineItems,
-  onAddOutline,
-  onMoveOutline,
-  onRenameOutline,
-  onDeleteOutline,
+  items,
+  onAdd,
+  onMove,
+  onRename,
+  onDelete,
+  onGoto,
 }: {
   title: string
-  outlineItems: OutlineItem[]
-  onAddOutline: (level: number, afterBlockIndex?: number) => void
-  onMoveOutline: (fromBlockIndex: number, toBlockIndex: number) => void
-  onRenameOutline: (blockIndex: number, title: string) => void
-  onDeleteOutline: (blockIndex: number) => void
+  items: OutlineItem[]
+  onAdd: (level: number, afterBlockIndex?: number) => void
+  onMove: (from: number, to: number) => void
+  onRename: (blockIndex: number, title: string) => void
+  onDelete: (blockIndex: number) => void
+  onGoto: (blockIndex: number) => void
 }) {
-  const [addMenuOpen, setAddMenuOpen] = useState(false)
-  const [activeOutlineId, setActiveOutlineId] = useState<string | null>(outlineItems[0]?.id ?? null)
-  const activeOutlineItem = outlineItems.find((item) => item.id === activeOutlineId)
-
-  useEffect(() => {
-    if (!outlineItems.some((item) => item.id === activeOutlineId)) {
-      setActiveOutlineId(outlineItems[0]?.id ?? null)
-    }
-  }, [activeOutlineId, outlineItems])
-
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  )
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
+  const selected = items.find((item) => item.id === activeId) ?? null
 
   function handleDragEnd(event: DragEndEvent) {
-    const activeId = String(event.active.id)
-    const overId = event.over ? String(event.over.id) : null
-    if (!overId || activeId === overId) return
-    const activeItem = outlineItems.find((item) => item.id === activeId)
-    const overItem = outlineItems.find((item) => item.id === overId)
-    if (!activeItem || !overItem) return
-    onMoveOutline(activeItem.blockIndex, overItem.blockIndex)
+    const from = items.find((item) => item.id === String(event.active.id))
+    const to = event.over ? items.find((item) => item.id === String(event.over?.id)) : undefined
+    if (from && to && from.id !== to.id) onMove(from.blockIndex, to.blockIndex)
   }
 
   return (
-    <section className="sidebar-section outline-section">
-      <div className="section-title-row">
-        <h3>{title}</h3>
-        <div className="outline-add-menu">
-          <button
-            className="outline-add-button"
-            type="button"
-            aria-expanded={addMenuOpen}
-            aria-haspopup="menu"
-            onClick={() => setAddMenuOpen((isOpen) => !isOpen)}
-          >
-            <Plus size={15} />
-            Add
-            <ChevronDown size={14} />
+    <div className="w-sections">
+      <div className="w-add-row">
+        <span className="w-label">Add {title.toLowerCase()}</span>
+        {[1, 2, 3].map((level) => (
+          <button key={level} type="button" className="w-btn w-btn-sm" title={`Add a level ${level} heading after the selected one`} onClick={() => onAdd(level, selected?.blockIndex)}>
+            <Plus size={12} /> H{level}
           </button>
-          {addMenuOpen && (
-            <div className="outline-add-popover" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onAddOutline(1, activeOutlineItem?.blockIndex)
-                  setAddMenuOpen(false)
-                }}
-              >
-                {title === 'Chapters' ? 'Chapter' : 'Section'}
-              </button>
-            </div>
-          )}
-        </div>
+        ))}
       </div>
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext items={outlineItems.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-          <div className="outline-list">
-            {outlineItems.map((item) => (
-              <SortableOutlineItem
-                key={item.id}
-                item={item}
-                active={item.id === activeOutlineId}
-                onSelect={() => setActiveOutlineId(item.id)}
-                onRenameOutline={onRenameOutline}
-                onDeleteOutline={onDeleteOutline}
-              />
-            ))}
-          </div>
-        </SortableContext>
-      </DndContext>
-    </section>
-  )
-}
-
-function SortableOutlineItem({
-  item,
-  active,
-  onSelect,
-  onRenameOutline,
-  onDeleteOutline,
-}: {
-  item: OutlineItem
-  active: boolean
-  onSelect: () => void
-  onRenameOutline: (blockIndex: number, title: string) => void
-  onDeleteOutline: (blockIndex: number) => void
-}) {
-  const disabled = item.blockIndex < 0
-  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
-    id: item.id,
-    disabled,
-  })
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  }
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`outline-item level-${item.level} ${active ? 'is-active' : ''} ${disabled ? 'is-disabled' : ''}`}
-      style={style}
-      onClick={onSelect}
-    >
-      <button className="icon-button drag-handle" type="button" aria-label="Move outline item" disabled={disabled} {...attributes} {...listeners}>
-        <GripVertical size={14} />
-      </button>
-      <textarea
-        aria-label="Section name"
-        disabled={disabled}
-        rows={1}
-        value={item.title}
-        placeholder="Untitled Section"
-        onFocus={onSelect}
-        onChange={(event) => {
-          onRenameOutline(item.blockIndex, event.target.value)
-          event.target.style.height = 'auto'
-          event.target.style.height = `${event.target.scrollHeight}px`
-        }}
-        ref={(el) => {
-          if (el) {
-            el.style.height = 'auto'
-            el.style.height = `${el.scrollHeight}px`
-          }
-        }}
-      />
-      {!disabled && (
-        <button 
-          className="icon-button danger-button delete-outline-button" 
-          type="button" 
-          aria-label="Delete outline item" 
-          onClick={() => onDeleteOutline(item.blockIndex)}
-        >
-          <Trash2 size={14} />
-        </button>
+      {items.length === 0 ? (
+        <p className="w-muted">No headings yet. Add one here, or type a heading in the Write view.</p>
+      ) : (
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+            <ul className="w-outline">
+              {items.map((item) => (
+                <OutlineRow
+                  key={item.id}
+                  item={item}
+                  active={item.id === activeId}
+                  confirming={item.id === confirmId}
+                  onSelect={() => {
+                    setActiveId(item.id)
+                    onGoto(item.blockIndex)
+                  }}
+                  onRename={onRename}
+                  onAskDelete={() => setConfirmId(item.id)}
+                  onCancelDelete={() => setConfirmId(null)}
+                  onDelete={() => {
+                    setConfirmId(null)
+                    onDelete(item.blockIndex)
+                  }}
+                />
+              ))}
+            </ul>
+          </SortableContext>
+        </DndContext>
       )}
     </div>
   )
 }
 
-function EditingAssistant({
+function OutlineRow({
+  item,
+  active,
+  confirming,
+  onSelect,
+  onRename,
+  onAskDelete,
+  onCancelDelete,
+  onDelete,
+}: {
+  item: OutlineItem
+  active: boolean
+  confirming: boolean
+  onSelect: () => void
+  onRename: (blockIndex: number, title: string) => void
+  onAskDelete: () => void
+  onCancelDelete: () => void
+  onDelete: () => void
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: item.id })
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`w-outline-row level-${Math.min(item.level, 3)}${active ? ' is-active' : ''}`}
+    >
+      <button type="button" className="w-handle" aria-label="Move section" {...attributes} {...listeners}>
+        <GripVertical size={13} />
+      </button>
+      {confirming ? (
+        <span className="w-confirm">
+          Delete this section and what is under it?
+          <button type="button" className="w-btn w-btn-sm w-btn-danger" onClick={onDelete}>Delete</button>
+          <button type="button" className="w-btn w-btn-sm" onClick={onCancelDelete}>Keep</button>
+        </span>
+      ) : (
+        <>
+          <input
+            className="w-outline-input"
+            aria-label="Section name"
+            value={item.title}
+            placeholder="Untitled section"
+            onFocus={onSelect}
+            onClick={onSelect}
+            onChange={(event) => onRename(item.blockIndex, event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+            }}
+          />
+          <button type="button" className="w-icon w-danger" aria-label="Delete section" onClick={onAskDelete}>
+            <Trash2 size={13} />
+          </button>
+        </>
+      )}
+    </li>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Variations                                                          */
+/* ------------------------------------------------------------------ */
+
+function VariationsTab({
   activeSentence,
   variations,
   aiLocked,
@@ -347,10 +292,9 @@ function EditingAssistant({
   onVariationChange,
   onAddVariation,
   onDeleteVariation,
-  onGenerateSingleVariation
+  onGenerateSingleVariation,
 }: {
   activeSentence: SentenceItem | null
-  activeParagraphId: string | null
   variations: string[]
   aiLocked: boolean
   onUseVariation: (newText: string) => void
@@ -360,68 +304,43 @@ function EditingAssistant({
   onGenerateSingleVariation: () => void
 }) {
   return (
-    <section className="sidebar-section assistant-section">
-      <h3>Selected Sentence</h3>
-      <div className="selected-sentence">
-        {activeSentence?.text || 'Select a highlighted sentence in the editor.'}
+    <div className="w-variations">
+      <div className="w-selected">
+        <span className="w-label">Selected sentence</span>
+        <p className={activeSentence?.text.trim() ? '' : 'w-muted'}>
+          {activeSentence ? activeSentence.text.trim() || 'Empty. It is removed when you select another sentence.' : 'Select a sentence in the editor to work on it here.'}
+        </p>
       </div>
-      <button
-        type="button"
-        className='primary-action'
-        onClick={onAddVariation}
-      >
-        Add Variation
-      </button>
 
-      {/* On the Free plan the button stays clickable (even with no sentence selected) so it can show the upgrade prompt. */}
-      <button
-        className="primary-action"
-        type="button"
-        disabled={!aiLocked && !activeSentence}
-        title={aiLocked ? 'AI variations are part of the Pro plan' : undefined}
-        onClick={onGenerateSingleVariation}
-      >
-        {aiLocked ? <Lock size={16} /> : <Sparkles size={16} />}
-        {aiLocked ? 'AI Variations (Pro)' : 'Generate AI Variations'}
-      </button>
+      <div className="w-add-row">
+        <button type="button" className="w-btn w-btn-sm" disabled={!activeSentence} onClick={onAddVariation}>
+          <Plus size={12} /> Manual
+        </button>
+        {/* On the Free plan the button stays clickable so it can show the upgrade prompt. */}
+        <button
+          type="button"
+          className="w-btn w-btn-solid w-btn-sm"
+          disabled={!aiLocked && !activeSentence}
+          title={aiLocked ? 'The hosted model is part of the Pro plan' : undefined}
+          onClick={onGenerateSingleVariation}
+        >
+          {aiLocked ? <Lock size={12} /> : <Sparkles size={12} />} {aiLocked ? 'AI variations (Pro)' : 'AI variations'}
+        </button>
+      </div>
 
-      <div className="variation-list">
-        {variations.map((variation, index) => (
-          <article key={index} className="variation-card">
-
-          <textarea
-            rows={4}
-            value={variation}
-            onChange={(e) =>
-              onVariationChange(index, e.target.value)
-            }
-          />
-
-          <div className="variation-actions">
-
-            <button
-              type="button"
-              onClick={() =>
-                onUseVariation(variation)
-              }
-            >
-              Replace Sentence
+      {variations.map((variation, index) => (
+        <article key={index} className="w-card w-variation">
+          <textarea rows={3} value={variation} aria-label={`Variation ${index + 1}`} onChange={(event) => onVariationChange(index, event.target.value)} />
+          <div className="w-variation-actions">
+            <button type="button" className="w-btn w-btn-solid w-btn-sm" disabled={!variation.trim()} onClick={() => onUseVariation(variation)}>
+              Replace sentence
             </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onDeleteVariation(index)
-              }
-            >
+            <button type="button" className="w-btn w-btn-quiet w-btn-sm" onClick={() => onDeleteVariation(index)}>
               Delete
             </button>
-
           </div>
-
         </article>
-        ))}
-      </div>
-    </section>
+      ))}
+    </div>
   )
 }

@@ -1,0 +1,1381 @@
+/* The writing room: the editor page (Dashboard) and everything inside it.
+   Scoped to [data-writing-room], so the landing, pricing, login, admin and projects pages are not touched.
+   One quiet palette (a warm desk, a paper sheet, hairline rules, one muted green), one UI face and one
+   reading face. Nothing floats over the text: the side panels dock beside the page. */
+
+[data-writing-room] {
+  --desk: #e8e5dc;
+  --sheet: #fffefa;
+  --wash: #ebe8df;
+  --rule: #d9d5ca;
+  --stage: #3d6b4a;
+  --mark: color-mix(in oklab, #3d6b4a 14%, transparent);
+  --ink-2: #444a45;
+  --ink-3: #5d645e;
+  --ui: 'IBM Plex Sans', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --serif: 'STIX Two Text', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+  --mono: 'IBM Plex Mono', Consolas, 'SFMono-Regular', monospace;
+
+  /* The shared tokens, so modals, panels and forms inside the room match it. */
+  --bg: #e8e5dc;
+  --panel: #fbfaf6;
+  --panel-strong: #f3f1ea;
+  --ink: #1f2420;
+  --muted: #5d645e;
+  --line: #d9d5ca;
+  --accent: #2f5a3d;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4ede6;
+  --danger: #a4372f;
+  --mz-accent: #2f5a3d;
+  --mz-accent-dark: #234530;
+  --mz-ink: #1f2420;
+  --mz-muted: #5d645e;
+  --mz-line: #d9d5ca;
+  --mz-soft: #f3f1ea;
+  --mz-danger: #a4372f;
+
+  display: flex;
+  height: 100vh;
+  min-height: 560px;
+  overflow: hidden;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+[data-writing-room] [hidden] {
+  display: none !important;
+}
+
+[data-writing-room] :focus-visible {
+  outline: 2px solid color-mix(in oklab, #3d6b4a 65%, transparent);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------- primitives */
+
+[data-writing-room] .w-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-writing-room] .w-btn:hover:not(:disabled) {
+  background: var(--wash);
+}
+
+[data-writing-room] .w-btn-sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+[data-writing-room] .w-btn-solid {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+[data-writing-room] .w-btn-solid:hover:not(:disabled) {
+  background: #234530;
+}
+
+[data-writing-room] .w-btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+[data-writing-room] .w-btn-danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+[data-writing-room] .w-icon,
+[data-writing-room] .w-fmt {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+[data-writing-room] .w-icon:hover:not(:disabled),
+[data-writing-room] .w-fmt:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+[data-writing-room] .w-icon.is-active,
+[data-writing-room] .w-fmt.is-active {
+  background: var(--mark);
+  color: var(--accent);
+}
+
+[data-writing-room] .w-danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+[data-writing-room] .w-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 26px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: grab;
+  touch-action: none;
+}
+
+[data-writing-room] .w-label {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-writing-room] .w-muted {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+[data-writing-room] .w-card {
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+/* ------------------------------------------------------------------- sidebar */
+
+[data-writing-room] .w-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-right: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+[data-writing-room] .w-side.is-collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  overflow: hidden;
+  border-right: 0;
+}
+
+[data-writing-room] .w-side-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  flex: none;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-brand {
+  flex: 1;
+  color: var(--accent);
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+[data-writing-room] .w-side-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-side-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 10px 8px 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-side-tab:hover {
+  color: var(--ink);
+}
+
+[data-writing-room] .w-side-tab.is-active {
+  border-bottom-color: var(--stage);
+  color: var(--accent);
+}
+
+[data-writing-room] .w-side-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+[data-writing-room] .w-side-title {
+  flex: none;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-writing-room] .w-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+}
+
+[data-writing-room] .w-side-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  z-index: 5;
+  width: 6px;
+  cursor: col-resize;
+}
+
+[data-writing-room] .w-side-resizer:hover {
+  background: color-mix(in oklab, #3d6b4a 25%, transparent);
+}
+
+[data-writing-room] .w-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+[data-writing-room] .w-add-row .w-label {
+  margin-right: auto;
+}
+
+/* sections */
+[data-writing-room] .w-outline {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-writing-room] .w-outline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 1px 2px;
+  border-radius: 6px;
+}
+
+[data-writing-room] .w-outline-row:hover {
+  background: var(--wash);
+}
+
+[data-writing-room] .w-outline-row.is-active {
+  background: var(--mark);
+}
+
+[data-writing-room] .w-outline-row.level-2 {
+  padding-left: 14px;
+}
+
+[data-writing-room] .w-outline-row.level-3 {
+  padding-left: 28px;
+}
+
+[data-writing-room] .w-outline-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+[data-writing-room] .level-1 .w-outline-input {
+  font-weight: 700;
+}
+
+[data-writing-room] .w-outline-input:focus {
+  border-color: var(--rule);
+  background: var(--sheet);
+  outline: none;
+}
+
+[data-writing-room] .w-outline-row .w-icon {
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+[data-writing-room] .w-outline-row:hover .w-icon,
+[data-writing-room] .w-outline-row.is-active .w-icon {
+  opacity: 1;
+}
+
+[data-writing-room] .w-confirm {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 12.5px;
+}
+
+/* variations */
+[data-writing-room] .w-variations {
+  display: grid;
+  gap: 10px;
+}
+
+[data-writing-room] .w-selected {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--stage);
+  border-radius: 6px;
+  background: var(--sheet);
+}
+
+[data-writing-room] .w-selected p {
+  margin: 4px 0 0;
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+[data-writing-room] .w-variation {
+  display: grid;
+  gap: 8px;
+}
+
+[data-writing-room] .w-variation textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+[data-writing-room] .w-variation-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* chapters */
+[data-writing-room] .w-chapters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+[data-writing-room] .w-chapters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-writing-room] .w-chapters-head h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-writing-room] .chapter-rail-total {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+[data-writing-room] .chapter-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-writing-room] .chapter-row {
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+}
+
+[data-writing-room] .chapter-row:hover {
+  background: var(--wash);
+}
+
+[data-writing-room] .chapter-row.is-active {
+  border-color: color-mix(in oklab, #3d6b4a 35%, transparent);
+  background: var(--mark);
+}
+
+[data-writing-room] .chapter-row-main {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+
+[data-writing-room] .chapter-row .w-icon {
+  opacity: 0;
+}
+
+[data-writing-room] .chapter-row:hover .w-icon,
+[data-writing-room] .chapter-row.is-active .w-icon {
+  opacity: 1;
+}
+
+[data-writing-room] .chapter-open {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  padding: 3px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+
+[data-writing-room] .chapter-label {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-writing-room] .chapter-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-writing-room] .chapter-meta {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+[data-writing-room] .chapter-progress {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rule);
+}
+
+[data-writing-room] .chapter-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--stage);
+}
+
+[data-writing-room] .chapter-form {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+/* -------------------------------------------------------------------- main */
+
+[data-writing-room] .w-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: var(--desk);
+}
+
+[data-writing-room] .w-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  flex: none;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+[data-writing-room] .w-modes {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+
+[data-writing-room] .w-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-mode:hover {
+  color: var(--ink);
+}
+
+[data-writing-room] .w-mode.is-active {
+  background: var(--sheet);
+  box-shadow: 0 1px 2px rgba(31, 36, 32, 0.12);
+  color: var(--accent);
+}
+
+[data-writing-room] .w-status {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+[data-writing-room] .w-words {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-writing-room] .w-bar {
+  display: block;
+  width: 90px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rule);
+}
+
+[data-writing-room] .w-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--stage);
+}
+
+[data-writing-room] .w-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+[data-writing-room] .w-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--stage);
+}
+
+[data-writing-room] .status-unsaved .w-dot,
+[data-writing-room] .status-saving .w-dot {
+  background: #b7791f;
+}
+
+[data-writing-room] .status-error .w-dot,
+[data-writing-room] .status-conflict .w-dot {
+  background: var(--danger);
+}
+
+[data-writing-room] .w-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-writing-room] .w-plan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-plan.is-pro {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+[data-writing-room] .w-plan button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+[data-writing-room] .w-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--rule);
+}
+
+[data-writing-room] .w-menu-wrap {
+  position: relative;
+}
+
+[data-writing-room] .w-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 262px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(31, 36, 32, 0.16);
+}
+
+[data-writing-room] .w-menu-group + .w-menu-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-menu-label {
+  margin: 4px 10px 2px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-writing-room] .w-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+
+[data-writing-room] .w-menu-item:hover {
+  background: var(--wash);
+}
+
+[data-writing-room] .w-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+[data-writing-room] .w-crumb {
+  max-width: 200px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-writing-room] .w-crumb::after {
+  margin-left: 8px;
+  color: var(--rule);
+  content: '/';
+}
+
+[data-writing-room] .w-chlabel {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--mark);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+[data-writing-room] .w-title {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-title:hover {
+  border-bottom-color: var(--rule);
+}
+
+[data-writing-room] .w-title:focus {
+  border-bottom-color: var(--stage);
+  outline: none;
+}
+
+[data-writing-room] .w-notice {
+  flex: none;
+  padding: 7px 16px;
+  border-bottom: 1px solid #e6d28a;
+  background: #fff6dc;
+  color: #5c4a10;
+  font-size: 13px;
+}
+
+[data-writing-room] .w-notice button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+[data-writing-room] .w-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+[data-writing-room] .w-canvas {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ------------------------------------------------------------- docked panel */
+
+[data-writing-room] .w-dock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 360px;
+  min-height: 0;
+  border-left: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+[data-writing-room] .w-dock-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+[data-writing-room] .w-dock .mz-drawer {
+  position: static;
+  z-index: auto;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-writing-room] .w-dock .mz-drawer-header {
+  flex: none;
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-dock .mz-drawer-header h2 {
+  font-size: 14px;
+}
+
+[data-writing-room] .w-dock .mz-drawer-body {
+  flex: 1;
+  min-height: 0;
+}
+
+[data-writing-room] .w-dock .versions-panel {
+  display: flex !important;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  position: static;
+  border: 0;
+  background: transparent;
+}
+
+[data-writing-room] .w-dock .versions-header {
+  flex: none;
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-dock .versions-list {
+  padding: 10px 12px;
+}
+
+[data-writing-room] .w-dock .icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+[data-writing-room] .w-dock .icon-button:hover {
+  background: var(--wash);
+}
+
+[data-writing-room] .w-dock .soft-button {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+[data-writing-room] .w-dock .version-item {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+/* ------------------------------------------------------------- desk + paper */
+
+[data-writing-room] .w-write {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+[data-writing-room] .w-format {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  min-height: 40px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+}
+
+[data-writing-room] .w-fmt:disabled {
+  opacity: 0.35;
+}
+
+[data-writing-room] .w-fmt-gap {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--rule);
+}
+
+[data-writing-room] .w-fmt-spacer {
+  flex: 1;
+}
+
+[data-writing-room] .w-inspector {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--wash);
+  font-size: 13px;
+}
+
+[data-writing-room] .w-inspector-label {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+[data-writing-room] .w-inspector-field {
+  display: grid;
+  gap: 2px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-inspector-field input {
+  width: 200px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+[data-writing-room] .w-desk {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 24px 72px;
+  background: var(--desk);
+}
+
+[data-writing-room] .w-page {
+  max-width: 46rem;
+  min-height: 62vh;
+  margin: 0 auto;
+  padding: 3rem 3.5rem 4rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--sheet);
+  box-shadow: 0 1px 2px rgba(31, 36, 32, 0.06), 0 10px 28px rgba(31, 36, 32, 0.06);
+}
+
+[data-writing-room] .w-prose,
+[data-writing-room] .w-prose .ProseMirror {
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.72;
+  color: var(--ink);
+}
+
+[data-writing-room] .w-prose .ProseMirror {
+  min-height: 52vh;
+  outline: none;
+}
+
+[data-writing-room] .w-prose h1,
+[data-writing-room] .w-prose h2,
+[data-writing-room] .w-prose h3 {
+  margin: 1.6em 0 0.5em;
+  color: var(--ink);
+  font-family: var(--serif);
+  line-height: 1.25;
+}
+
+[data-writing-room] .w-prose h1 {
+  font-size: 1.75em;
+  font-weight: 700;
+}
+
+[data-writing-room] .w-prose h2 {
+  font-size: 1.35em;
+  font-weight: 700;
+}
+
+[data-writing-room] .w-prose h3 {
+  font-size: 1.12em;
+  font-weight: 700;
+}
+
+[data-writing-room] .w-prose :is(h1, h2, h3):first-child {
+  margin-top: 0;
+}
+
+[data-writing-room] .w-prose p {
+  margin: 0 0 1em;
+}
+
+[data-writing-room] .w-prose :is(ul, ol) {
+  margin: 0 0 1em;
+  padding-left: 1.5em;
+}
+
+[data-writing-room] .w-prose blockquote {
+  margin: 0 0 1em;
+  padding-left: 1em;
+  border-left: 3px solid var(--stage);
+  color: var(--ink-2);
+}
+
+[data-writing-room] .w-prose code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--wash);
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+[data-writing-room] .w-prose pre {
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--wash);
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+[data-writing-room] .w-prose pre code {
+  padding: 0;
+  background: none;
+}
+
+[data-writing-room] .w-prose hr {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+[data-writing-room] .w-prose ::selection {
+  background: color-mix(in oklab, #3d6b4a 28%, transparent);
+}
+
+[data-writing-room] .w-prose p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: #9a9f98;
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+/* A citation reads as part of the sentence, tinted, not as a bordered box. */
+[data-writing-room] .cite-chip {
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--mark);
+  color: var(--accent);
+  font-size: 0.95em;
+}
+
+[data-writing-room] .cite-chip:hover {
+  background: color-mix(in oklab, #3d6b4a 22%, transparent);
+}
+
+[data-writing-room] .cite-chip.is-selected,
+[data-writing-room] .ProseMirror-selectednode .cite-chip {
+  box-shadow: 0 0 0 2px color-mix(in oklab, #3d6b4a 45%, transparent);
+}
+
+[data-writing-room] .cite-chip-missing {
+  border-bottom: 1px dashed var(--danger);
+  background: #f6e3e0;
+  color: var(--danger);
+}
+
+[data-writing-room] .w-empty {
+  max-width: 46rem;
+  margin: 40px auto;
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink-3);
+  font-family: var(--serif);
+  font-size: 16px;
+}
+
+/* ------------------------------------------------------------------- refine */
+
+[data-writing-room] .w-refine {
+  display: grid;
+  gap: 14px;
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+[data-writing-room] .w-hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+[data-writing-room] .w-section {
+  padding: 12px 14px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 1px 2px rgba(31, 36, 32, 0.05);
+  scroll-margin-top: 12px;
+}
+
+[data-writing-room] .w-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+
+[data-writing-room] .w-section-kind {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-writing-room] .w-section-head h3 {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+[data-writing-room] .w-section-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-writing-room] .w-pill {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-pill.is-optimal {
+  background: var(--mark);
+  color: var(--accent);
+}
+
+[data-writing-room] .w-pill.is-too-short,
+[data-writing-room] .w-pill.is-too-long {
+  background: #f8ecd0;
+  color: #7a5513;
+}
+
+[data-writing-room] .w-section-tools {
+  display: inline-flex;
+  gap: 2px;
+}
+
+[data-writing-room] .w-sentence {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: text;
+}
+
+[data-writing-room] .w-sentence:hover {
+  background: var(--wash);
+}
+
+[data-writing-room] .w-sentence.is-active {
+  border-color: color-mix(in oklab, #3d6b4a 45%, transparent);
+  background: var(--mark);
+}
+
+[data-writing-room] .w-sentence .w-handle {
+  margin-top: 3px;
+  opacity: 0;
+}
+
+[data-writing-room] .w-sentence:hover .w-handle,
+[data-writing-room] .w-sentence.is-active .w-handle {
+  opacity: 1;
+}
+
+[data-writing-room] .w-sent-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 1.6em;
+  padding: 5px 6px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.6;
+  outline: none;
+  resize: none;
+}
+
+[data-writing-room] .w-sent-text::placeholder {
+  color: var(--ink-3);
+  font-family: var(--ui);
+  font-size: 13px;
+}
+
+[data-writing-room] .w-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  opacity: 0;
+}
+
+[data-writing-room] .w-sentence:hover .w-row-actions,
+[data-writing-room] .w-sentence.is-active .w-row-actions {
+  opacity: 1;
+}
+
+[data-writing-room] .w-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0 24px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+[data-writing-room] .w-add:hover {
+  color: var(--accent);
+}
+
+/* ---------------------------------------------------- panels and dialogs inside the room */
+
+[data-writing-room] .ai-claim-supported .ai-claim-status {
+  background: var(--mark);
+  color: var(--accent);
+}
+
+[data-writing-room] .ai-claim-needs_citation .ai-claim-status {
+  background: #f8ecd0;
+  color: #7a5513;
+}
+
+[data-writing-room] .ai-claim-mismatch .ai-claim-status {
+  background: #f6e3e0;
+  color: var(--danger);
+}
+
+[data-writing-room] .mz-banner {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  [data-writing-room] .w-dock {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: min(380px, 100vw);
+    box-shadow: -10px 0 28px rgba(31, 36, 32, 0.16);
+  }
+
+  [data-writing-room] .w-status .w-bar {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  [data-writing-room] .w-page {
+    padding: 1.5rem 1.25rem 2.5rem;
+  }
+
+  [data-writing-room] .w-desk {
+    padding: 14px 10px 56px;
+  }
+
+  [data-writing-room] .w-status {
+    display: none;
+  }
+}
+
+/* Focus mode: only the format bar and the page remain. */
+[data-writing-room].is-focus .w-side,
+[data-writing-room].is-focus .w-toolbar,
+[data-writing-room].is-focus .w-titlebar,
+[data-writing-room].is-focus .w-notice,
+[data-writing-room].is-focus .w-dock,
+[data-writing-room].is-focus .mz-ad {
+  display: none;
+}

@@ -50,10 +50,10 @@ export default function ChapterRail({ project, activeId, liveWords, busy, onSele
   }
 
   return (
-    <section className="sidebar-section chapter-rail" aria-label="Project chapters">
-      <div className="section-title-row">
+    <section className="w-chapters" aria-label="Project chapters">
+      <div className="w-chapters-head">
         <h3 title={project.title}>{project.title}</h3>
-        <button className="outline-add-button" type="button" disabled={busy} onClick={onAdd}>
+        <button className="w-btn w-btn-sm" type="button" disabled={busy} onClick={onAdd}>
           <Plus size={15} />
           Chapter
         </button>
@@ -119,7 +119,7 @@ function ChapterRow({
       className={`chapter-row${active ? ' is-active' : ''}`}
     >
       <div className="chapter-row-main">
-        <button className="icon-button drag-handle" type="button" aria-label={`Move ${label}`} {...attributes} {...listeners}>
+        <button className="w-handle" type="button" aria-label={`Move ${label}`} {...attributes} {...listeners}>
           <GripVertical size={14} />
         </button>
         <button className="chapter-open" type="button" aria-current={active ? 'true' : undefined} onClick={onSelect}>
@@ -135,7 +135,7 @@ function ChapterRow({
             </span>
           )}
         </button>
-        <button className="icon-button" type="button" aria-label={`Edit ${label} details`} aria-expanded={editing} onClick={onEdit}>
+        <button className="w-icon" type="button" aria-label={`Edit ${label} details`} aria-expanded={editing} onClick={onEdit}>
           <Pencil size={13} />
         </button>
       </div>
@@ -189,7 +189,7 @@ function ChapterForm({ chapter, label, onSave }: { chapter: DraftSummary; label:
         </select>
       </label>
       {error && <p className="mz-error" role="alert">{error}</p>}
-      <button type="submit" className="soft-button compact-button" disabled={saving}>
+      <button type="submit" className="w-btn w-btn-solid w-btn-sm" disabled={saving}>
         {saving ? 'Saving…' : 'Save'}
       </button>
     </form>

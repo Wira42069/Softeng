@@ -58,8 +58,23 @@ export default function AiPanel({ settings, isPro, sources, title, topic, seedTe
       const detail = (event as CustomEvent<{ selection: string; paragraph: string }>).detail
       if (detail) setEditorText(detail)
     }
+    // A section's Tighten / Check claims / Rephrase in Refine opens the panel on that action with its text.
+    function onSeed(event: Event) {
+      const detail = (event as CustomEvent<{ action: AiAction; text: string }>).detail
+      if (!detail) return
+      setAction(detail.action)
+      setTyped(detail.text)
+      setTouched(true)
+      setResult(null)
+      setError('')
+      setApplied(null)
+    }
     window.addEventListener('flowdraft:selection', onSelection)
-    return () => window.removeEventListener('flowdraft:selection', onSelection)
+    window.addEventListener('flowdraft:assistant-seed', onSeed)
+    return () => {
+      window.removeEventListener('flowdraft:selection', onSelection)
+      window.removeEventListener('flowdraft:assistant-seed', onSeed)
+    }
   }, [])
 
   const text = touched ? typed : editorText.selection.trim() || seedText || editorText.paragraph.trim()

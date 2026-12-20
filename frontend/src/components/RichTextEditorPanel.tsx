@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TextAlign from '@tiptap/extension-text-align'
@@ -6,7 +6,7 @@ import { TextStyle } from '@tiptap/extension-text-style'
 import FontFamily from '@tiptap/extension-font-family'
 import Color from '@tiptap/extension-color'
 import Placeholder from '@tiptap/extension-placeholder'
-import { Bold, Italic, AlignLeft, AlignCenter, AlignRight, Heading1, Heading2, Heading3, Palette, Type, Eye, EyeOff, BookMarked, Trash2 } from 'lucide-react'
+import { Bold, Italic, Code, AlignLeft, AlignCenter, AlignRight, Heading1, Heading2, Heading3, List, ListOrdered, Quote, Minus, Undo2, Redo2, Palette, Type, Maximize2, Minimize2, BookMarked, Trash2 } from 'lucide-react'
 import type { TipTapDoc } from '../types'
 import type { CitationStyle, Source } from '../lib/citations'
 import { markdownToBlocks, parseInline } from '../lib/shared/convert'
@@ -135,10 +135,23 @@ export default function RichTextEditorPanel({
       const nodes = detail.inline ? parseInline(detail.text, { isKnownKey: isKnown }) : markdownToBlocks(detail.text, isKnown)
       editor?.chain().focus().insertContent(nodes as never).run()
     }
+    // The Sections tab asks to scroll to a heading (by its position among the document's blocks).
+    function handleGoto(event: Event) {
+      const blockIndex = (event as CustomEvent<{ blockIndex: number }>).detail?.blockIndex
+      if (typeof blockIndex !== 'number' || !editor) return
+      editor.state.doc.forEach((_node, offset, index) => {
+        if (index !== blockIndex) return
+        editor.chain().setTextSelection(offset + 1).run()
+        const dom = editor.view.nodeDOM(offset)
+        if (dom instanceof HTMLElement) dom.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
+    window.addEventListener('flowdraft:goto-heading', handleGoto)
     window.addEventListener('flowdraft:insert-text', handleInsert)
     window.addEventListener('flowdraft:insert-citation', handleCitation)
     window.addEventListener('flowdraft:apply-ai-text', handleAiText)
     return () => {
+      window.removeEventListener('flowdraft:goto-heading', handleGoto)
       window.removeEventListener('flowdraft:insert-text', handleInsert)
       window.removeEventListener('flowdraft:insert-citation', handleCitation)
       window.removeEventListener('flowdraft:apply-ai-text', handleAiText)
@@ -149,123 +162,59 @@ export default function RichTextEditorPanel({
 
   const casualFont = 'Comic Sans MS, Comic Sans'
   const casualFontActive = editor.isActive('textStyle', { fontFamily: casualFont })
+  const run = () => editor.chain().focus()
+
+  // One button of the format bar. mousedown is held back so the editor keeps its selection.
+  const fmt = (label: string, icon: ReactNode, onClick: () => void, active = false, disabled = false) => (
+    <button
+      type="button"
+      className={`w-fmt${active ? ' is-active' : ''}`}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+    >
+      {icon}
+    </button>
+  )
 
   return (
-    <section className={`workspace-panel full-bleed-editor ${focusMode ? 'focus-mode' : ''}`}>
-      <div className="editor-toolbar">
-        <button
-          className={`icon-button ${editor.isActive('bold') ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().toggleBold().run()}
-          title="Bold"
-        >
-          <Bold size={15} />
-        </button>
-        <button
-          className={`icon-button ${editor.isActive('italic') ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          title="Italic"
-        >
-          <Italic size={15} />
-        </button>
-
-        <div className="toolbar-divider" />
-
-        <button
-          className={`icon-button ${editor.isActive('heading', { level: 1 }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-          title="Chapter (H1)"
-        >
-          <Heading1 size={15} />
-        </button>
-        <button
-          className={`icon-button ${editor.isActive('heading', { level: 2 }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-          title="Subchapter (H2)"
-        >
-          <Heading2 size={15} />
-        </button>
-        <button
-          className={`icon-button ${editor.isActive('heading', { level: 3 }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-          title="Section (H3)"
-        >
-          <Heading3 size={15} />
-        </button>
-
-        <div className="toolbar-divider" />
-
-        <button
-          className={`icon-button ${editor.isActive({ textAlign: 'left' }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().setTextAlign('left').run()}
-          title="Align Left"
-        >
-          <AlignLeft size={15} />
-        </button>
-        <button
-          className={`icon-button ${editor.isActive({ textAlign: 'center' }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().setTextAlign('center').run()}
-          title="Align Center"
-        >
-          <AlignCenter size={15} />
-        </button>
-        <button
-          className={`icon-button ${editor.isActive({ textAlign: 'right' }) ? 'is-active' : ''}`}
-          onClick={() => editor.chain().focus().setTextAlign('right').run()}
-          title="Align Right"
-        >
-          <AlignRight size={15} />
-        </button>
-
-        <div className="toolbar-divider" />
-
-        <button
-          className={`icon-button ${casualFontActive ? 'is-active' : ''}`}
-          onClick={() => {
-            const chain = editor.chain().focus()
-            if (casualFontActive) {
-              chain.unsetFontFamily().run()
-            } else {
-              chain.setFontFamily(casualFont).run()
-            }
-          }}
-          title="Casual Font"
-        >
-          <Type size={15} />
-        </button>
-        <button
-          className="icon-button"
-          onClick={() => editor.chain().focus().setColor('#067044').run()}
-          title="Brand Color"
-        >
-          <Palette size={15} color="#067044" />
-        </button>
-        <button
-          className="icon-button"
-          onClick={() => editor.chain().focus().setColor('#1f2421').run()}
-          title="Reset Color"
-        >
-          <Palette size={15} />
-        </button>
-
-        <div className="toolbar-divider" />
-
-        {onFocusModeToggle && (
-          <button
-            className={`icon-button ${focusMode ? 'is-active' : ''}`}
-            onClick={onFocusModeToggle}
-            title={focusMode ? 'Exit Focus Mode' : 'Focus Mode'}
-          >
-            {focusMode ? <EyeOff size={15} /> : <Eye size={15} />}
-          </button>
-        )}
+    <section className={`w-write${focusMode ? ' is-focus' : ''}`}>
+      <div className="w-format" role="toolbar" aria-label="Formatting">
+        {fmt('Bold', <Bold size={15} />, () => run().toggleBold().run(), editor.isActive('bold'))}
+        {fmt('Italic', <Italic size={15} />, () => run().toggleItalic().run(), editor.isActive('italic'))}
+        {fmt('Inline code', <Code size={15} />, () => run().toggleCode().run(), editor.isActive('code'))}
+        <span className="w-fmt-gap" />
+        {fmt('Heading 1', <Heading1 size={15} />, () => run().toggleHeading({ level: 1 }).run(), editor.isActive('heading', { level: 1 }))}
+        {fmt('Heading 2', <Heading2 size={15} />, () => run().toggleHeading({ level: 2 }).run(), editor.isActive('heading', { level: 2 }))}
+        {fmt('Heading 3', <Heading3 size={15} />, () => run().toggleHeading({ level: 3 }).run(), editor.isActive('heading', { level: 3 }))}
+        <span className="w-fmt-gap" />
+        {fmt('Bulleted list', <List size={15} />, () => run().toggleBulletList().run(), editor.isActive('bulletList'))}
+        {fmt('Numbered list', <ListOrdered size={15} />, () => run().toggleOrderedList().run(), editor.isActive('orderedList'))}
+        {fmt('Quote', <Quote size={15} />, () => run().toggleBlockquote().run(), editor.isActive('blockquote'))}
+        {fmt('Divider', <Minus size={15} />, () => run().setHorizontalRule().run())}
+        <span className="w-fmt-gap" />
+        {fmt('Align left', <AlignLeft size={15} />, () => run().setTextAlign('left').run(), editor.isActive({ textAlign: 'left' }))}
+        {fmt('Align center', <AlignCenter size={15} />, () => run().setTextAlign('center').run(), editor.isActive({ textAlign: 'center' }))}
+        {fmt('Align right', <AlignRight size={15} />, () => run().setTextAlign('right').run(), editor.isActive({ textAlign: 'right' }))}
+        <span className="w-fmt-gap" />
+        {fmt('Casual font', <Type size={15} />, () => (casualFontActive ? run().unsetFontFamily().run() : run().setFontFamily(casualFont).run()), casualFontActive)}
+        {fmt('Accent colour', <Palette size={15} color="#2f5a3d" />, () => run().setColor('#2f5a3d').run())}
+        {fmt('Reset colour', <Palette size={15} />, () => run().unsetColor().run())}
+        <span className="w-fmt-spacer" />
+        {fmt('Undo', <Undo2 size={15} />, () => run().undo().run(), false, !editor.can().undo())}
+        {fmt('Redo', <Redo2 size={15} />, () => run().redo().run(), false, !editor.can().redo())}
+        {onFocusModeToggle && fmt(focusMode ? 'Leave focus mode' : 'Focus mode', focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />, onFocusModeToggle, focusMode)}
       </div>
 
       {citation && (
-        <div className="citation-inspector" role="group" aria-label="Citation details">
-          <span className="citation-inspector-label">
+        <div className="w-inspector" role="group" aria-label="Citation details">
+          <span className="w-inspector-label">
             <BookMarked size={14} /> {citationLabel(citation.citeKey, citation.locator).text}
           </span>
-          <label className="citation-inspector-field">
+          <label className="w-inspector-field">
             Page or section
             <input
               value={locatorDraft}
@@ -282,61 +231,30 @@ export default function RichTextEditorPanel({
             />
           </label>
           {onOpenSource && (
-            <button type="button" className="soft-button compact-button" onClick={() => onOpenSource(citation.citeKey)}>
+            <button type="button" className="w-btn w-btn-sm" onClick={() => onOpenSource(citation.citeKey)}>
               Show source
             </button>
           )}
-          <button
-            type="button"
-            className="soft-button compact-button"
-            onClick={() => editor.chain().focus().deleteSelection().run()}
-          >
+          <button type="button" className="w-btn w-btn-sm" onClick={() => editor.chain().focus().deleteSelection().run()}>
             <Trash2 size={13} /> Remove
           </button>
         </div>
       )}
 
-      <div className="editor-surface">
-        <EditorContent editor={editor} />
+      <div
+        className="w-desk"
+        onMouseDown={(event) => {
+          // A click on the desk beside the page puts the cursor at the end of the text.
+          if (event.target === event.currentTarget) {
+            event.preventDefault()
+            editor.chain().focus('end').run()
+          }
+        }}
+      >
+        <div className="w-page w-prose">
+          <EditorContent editor={editor} />
+        </div>
       </div>
-
-      <style>{`
-        .full-bleed-editor .ProseMirror {
-          font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-          font-size: 1rem;
-          line-height: 1.6;
-          color: #1f2421;
-          min-height: 100%;
-          padding: 2rem;
-          outline: none;
-        }
-        .focus-mode .ProseMirror {
-          max-width: 48rem;
-          margin: 0 auto;
-          box-shadow: none;
-        }
-        .ProseMirror h1 {
-          font-size: 2rem;
-          font-weight: 700;
-          margin-top: 1.5rem;
-          margin-bottom: 1rem;
-        }
-        .ProseMirror h2 {
-          font-size: 1.5rem;
-          font-weight: 600;
-          margin-top: 1.25rem;
-          margin-bottom: 0.75rem;
-        }
-        .ProseMirror h3 {
-          font-size: 1.25rem;
-          font-weight: 600;
-          margin-top: 1rem;
-          margin-bottom: 0.5rem;
-        }
-        .ProseMirror p {
-          margin-bottom: 1rem;
-        }
-      `}</style>
     </section>
   )
 }

@@ -11,7 +11,7 @@ import {
   verifyCitations,
 } from '../src/lib/shared/citations.js'
 import { countWords, docToHtml, docToLatex, docToMarkdown, docToText, markdownToBlocks, parseInline } from '../src/lib/shared/convert.js'
-import { getParagraphWorkspaces, updateParagraphSentences } from '../src/lib/shared/structure.js'
+import { applySectionSentences, fillEmptySection, getParagraphWorkspaces, updateParagraphSentences } from '../src/lib/shared/structure.js'
 import type { Source, TipTapDoc } from '../src/lib/shared/types.js'
 import { sanitizeSources } from '../src/lib/sources.js'
 
@@ -240,5 +240,37 @@ describe('Structure mode', () => {
     expect(JSON.stringify(out)).toContain('"locator":"p. 2"')
     expect(JSON.stringify(out)).toContain('We ran the experiment twice.')
     expect(JSON.stringify(out)).toContain('"citeKey":"wong2021"')
+  })
+})
+
+describe('writing into an emptied section', () => {
+  const doc: TipTapDoc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Intro' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Only sentence.' }] },
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Next' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Keep me.' }] },
+    ],
+  }
+
+  it('emptying a section keeps its heading, and fillEmptySection writes into it again', () => {
+    const [intro] = getParagraphWorkspaces(doc)
+    const emptied = applySectionSentences(doc, intro, [])
+    expect(emptied.content[0].type).toBe('heading')
+    const sections = getParagraphWorkspaces(emptied)
+    expect(sections.find((s) => s.headingId === 'heading-0')?.sentences).toHaveLength(0)
+    const filled = fillEmptySection(emptied, 'heading-0', 'A new sentence [@smith2024].')
+    expect(getParagraphWorkspaces(filled)[0].sentences[0].text).toContain('A new sentence')
+    expect(filled.content).toHaveLength(emptied.content.length)
+    expect(getParagraphWorkspaces(filled)[0].sentences[0].text).toContain('[@smith2024]')
+  })
+
+  it('makes a paragraph when the heading has none, and ignores unknown sections', () => {
+    const bare: TipTapDoc = { type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Only a heading' }] }] }
+    const filled = fillEmptySection(bare, 'heading-0', 'Now there is text.')
+    expect(filled.content.map((n) => n.type)).toEqual(['heading', 'paragraph'])
+    expect(fillEmptySection(bare, 'heading-9', 'x')).toBe(bare)
+    expect(fillEmptySection(bare, 'heading-0', '   ')).toBe(bare)
   })
 })
